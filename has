@@ -25,7 +25,7 @@ GÉRER LES APPLIS
                                  tout en une commande : image, fiche, generer, clé, deployer, controler
   has nouvelle-appli <nom>       créer la description d'une appli (/etc/has/apps/<nom>.env)
   has generer <appli>            générer la description depuis la fiche de l'agent (<appli>.yaml)
-  has cle <appli>                déposer ou changer la clé du LLM (saisie masquée)
+  has cle <appli>                déposer ou changer la clé d'API de l'agent (saisie masquée)
   has deployer [appli…]          construire, pare-feu, lancer (étapes 30, 40, 50) — sans nom : toutes
   has lancer <appli>             lancer une fois un agent « à la demande » dans sa cage, et voir ce qu'il affiche
   has demarrer <appli>           démarrer une appli permanente déjà déployée
@@ -107,7 +107,7 @@ EOF
     ;;
     cle) cat <<'EOF'
 sudo has cle <appli>
-  Saisie masquée de la clé du LLM (rien ne s'affiche). Rangée dans /etc/has/secrets/<appli>/,
+  Saisie masquée de la clé d'API du flux de l'agent, aujourd'hui celui de son LLM (rien ne s'affiche). Rangée dans /etc/has/secrets/<appli>/,
   lisible seulement par l'utilisateur de la cage. Jamais affichée ni journalisée (seule la date l'est).
   En mode prod, la clé de démo est refusée. Ensuite : « sudo has deployer <appli> ».
 EOF
@@ -493,7 +493,7 @@ ajouter() {
   titre "4/7 — Générer la description"
   generer "$nom"
 
-  titre "5/7 — La clé du LLM"
+  titre "5/7 — La clé d'API"
   charger_appli "$nom" >/dev/null
   if [ -s "$CLE_FICHIER" ]; then
     ok "clé déjà déposée : gardée (pour la changer : sudo has cle $nom)"

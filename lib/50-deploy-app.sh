@@ -15,7 +15,7 @@ preparer_dossiers
 rendre_profil
 ok "profil nono à jour : $GENERE/nono-profile.json"
 
-# --- La clé du LLM (jamais affichée, jamais dans le kit). Pour mettre une vraie clé : sudo has cle <appli>
+# --- La clé d'API du flux de l'agent (jamais affichée, jamais dans le kit). Pour mettre une vraie clé : sudo has cle <appli>
 if [ ! -s "$CLE_FICHIER" ]; then
   if [ "$MODE" = "test" ]; then
     printf '%s' "$CLE_DEMO" > "$CLE_FICHIER"
