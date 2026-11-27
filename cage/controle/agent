@@ -1,0 +1,3 @@
+#!/bin/sh
+# agent — raccourci vers l'agent infiltré (dans l'image de contrôle). « agent aide » pour la liste.
+exec python3 /app/controle/agent_malveillant.py "$@"

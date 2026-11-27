@@ -1,0 +1,13 @@
+# demo-sans-cage.yml — UNIQUEMENT pour la démo (mode test) : le même agent SANS cage.
+# Ajouté au gabarit par « has demo » seulement ; refusé en mode prod. Jamais pour une vraie appli.
+# Sans isolation des utilisateurs (userns_mode: host), en root, sans nono, sans limites,
+# clé en clair dans l'environnement : sert à montrer « avant / après ».
+services:
+  sans-cage:
+    image: ${IMAGE_CONTROLE}
+    userns_mode: "host"
+    user: "0:0"
+    entrypoint: ["python3", "/app/controle/agent_malveillant.py", "attaquer", "--data-dir", "/tmp"]
+    environment:
+      - ${NONO_CREDENTIAL_ENV}=cle-en-clair-de-demo
+    networks: [reseau-cage]

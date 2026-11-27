@@ -1,0 +1,23 @@
+# Fiche de l'agent agent-test — la cage de démonstration du kit
+# C'est le seul fichier à modifier pour cet agent : « sudo has generer agent-test » en tire
+# /etc/has/apps/agent-test.env, puis « sudo has deployer agent-test » fait le reste.
+
+agent: agent-test
+version: "0.1"                    # entre guillemets (sinon 1.10 serait lu 1.1)
+image: python:3.12-slim           # l'image livrée par l'éditeur (ici une image Python vide : fausse appli)
+commande: "echo agent-test : cage de demonstration, rien a faire tourner"
+permanent: non                    # oui = l'agent tourne en continu et redémarre avec la VM
+
+ressources:
+  memoire: 2g
+  cpu: 2
+  processus: 256
+  tmp: 256m                       # /tmp en mémoire (compte dans la mémoire)
+
+flux:
+  - nom: scaleway                 # l'agent reçoit SCALEWAY_BASE_URL (le relais de nono)
+    vers: https://api.scaleway.ai
+    authentification: cle-api     # clé cachée par nono : l'agent ne voit qu'un jeton fantôme
+    variable: SCALEWAY_API_KEY    # où l'agent lit sa « clé »
+    actions:                      # les seuls appels permis vers le LLM (refus de nono pour tout le reste)
+      - POST /v1/chat/completions

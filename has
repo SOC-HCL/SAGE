@@ -1,0 +1,657 @@
+#!/usr/bin/env bash
+# has — LA commande du kit. Toutes les actions passent par elle.
+#
+#   1re fois (le kit vient d'être dézippé dans /opt) :  sudo bash /opt/has/has tout test
+#   ensuite :                                          sudo has <action>
+#   aide :                                             sudo has aide   |   sudo has aide <action>
+#
+# Les actions qui modifient quelque chose s'arrêtent à la première erreur et gardent un
+# journal complet dans /var/log/has/deploiements/. Toutes sont relançables sans risque.
+
+source "$(dirname "$(readlink -f "$0")")/lib/commun.sh"
+
+# ====================================================================== AIDE
+aide() {
+  cat <<EOF
+$(cat "$RACINE/VERSION" 2>/dev/null || echo has) — toutes les commandes se lancent avec sudo
+
+INSTALLER LA VM
+  has tout [test|prod]           tout faire : installer + déployer toutes les applis + les contrôler
+  has verifier [test|prod]       vérifier la VM (étape 00) — ne modifie rien
+  has installer [test|prod]      réglages, Docker, isolation, rotation des journaux (étapes 00, 10, 20)
+
+GÉRER LES APPLIS
+  has nouvelle-appli <nom>       créer la description d'une appli (/etc/has/apps/<nom>.env)
+  has generer <appli>            générer la description depuis la fiche de l'agent (<appli>.yaml)
+  has cle <appli>                déposer ou changer la clé du LLM (saisie masquée)
+  has deployer [appli…]          construire, pare-feu, lancer (étapes 30, 40, 50) — sans nom : toutes
+  has demarrer <appli>           démarrer une appli permanente déjà déployée
+  has arreter <appli>            arrêter une appli (rien n'est supprimé)
+  has retirer <appli>            retirer une appli de la VM (garde réglages, clé, données, journaux)
+
+OBSERVER ET PROUVER
+  has etat                       tableau de bord : Docker, isolation, et pour chaque appli
+  has journaux <appli> [lignes]  ce que l'appli affiche (ses messages, ses erreurs)
+  has traces <appli>             pour le SOC : refus du pare-feu, sessions nono, rapports, déploiements
+  has diagnostic-llm <appli>     mesurer pas à pas l'accès de l'appli à son LLM (VM, réseau de la cage, nono)
+
+L'AGENT INFILTRÉ (conteneur jumeau : mêmes règles que l'appli, sans la toucher)
+  has controler [appli] [options]  toutes les attaques, rapport daté (test et prod)
+                                       options : --categorie reseau,secrets · --test R04,S05 · --sauf X06 · --lourd
+  has infiltrer <appli>          un terminal DANS la cage, pour essayer à la main (« agent aide »)
+  has attaques                   le catalogue : doit être BLOQUÉE / PERMISE, gravité (ne lance rien)
+  has demo [appli] [--sans-temoin]   la démo avant / après : sans cage, puis dans la cage (mode test)
+
+  has aide [action]              cette aide, ou le détail d'une action (ex. : sudo has aide retirer)
+
+RÉGLAGES : $ETC_DIR/has.conf (la VM) et $APPS_DIR/<appli>.env (une appli)
+Le kit ($RACINE) ne se modifie jamais : il est remplacé en bloc à chaque mise à jour.
+EOF
+}
+
+aide_action() {
+  case "$1" in
+    tout) cat <<'EOF'
+sudo has tout [test|prod]
+  Fait tout, dans l'ordre : installer (00, 10, 20), deployer pour chaque appli de APPLIS (30, 40, 50),
+  puis la démo (90) en mode test, ou le contrôle par l'agent infiltré (80) en mode prod. 1re fois sur une VM : préciser le mode, avec
+  « sudo bash /opt/has/has tout test ». Juste après une mise à jour du kit :
+  « sudo bash /opt/has/has tout » (sans le mode). Le reste du temps : « sudo has tout ».
+EOF
+    ;;
+    verifier) cat <<'EOF'
+sudo has verifier [test|prod]
+  La checklist de la VM (OS, noyau, Landlock, isolation possible, ressources, réseau, aucun conteneur
+  gênant…). Ne modifie rien. Avant l'installation, utilise les seuils du modèle test (ou prod).
+EOF
+    ;;
+    installer) cat <<'EOF'
+sudo has installer [test|prod]
+  1re fois : crée /etc/has/has.conf depuis le modèle du mode choisi, et la commande has.
+  Puis : vérification (00), Docker (10), isolation + rotation des journaux (20).
+  Le mode d'une VM ne change plus ensuite (test reste test, prod reste prod).
+EOF
+    ;;
+    generer) cat <<'EOF'
+sudo has generer <appli>
+  Lit la fiche de l'agent /etc/has/apps/<appli>.yaml, la vérifie, et GÉNÈRE
+  /etc/has/apps/<appli>.env (qu'on ne modifie plus à la main).
+  Si la fiche est incomplète ou demande ce que le kit ne sait pas encore faire, rien n'est modifié.
+  Le réseau de l'appli est gardé (ou choisi libre la 1re fois). L'ancien .env est gardé en copie datée.
+  Ensuite : sudo has deployer <appli>
+EOF
+;;
+    nouvelle-appli) cat <<'EOF'
+sudo has nouvelle-appli <nom>
+  Crée /etc/has/apps/<nom>.env à partir d'un modèle commenté, choisit un réseau libre,
+  et ajoute l'appli à APPLIS. Nom : minuscules, chiffres, tirets (ex. assistant-cr).
+  Ensuite : remplir les lignes [À REMPLIR] (image de l'éditeur, commande), puis
+  « sudo has cle <nom> » et « sudo has deployer <nom> ».
+EOF
+    ;;
+    cle) cat <<'EOF'
+sudo has cle <appli>
+  Saisie masquée de la clé du LLM (rien ne s'affiche). Rangée dans /etc/has/secrets/<appli>/,
+  lisible seulement par l'utilisateur de la cage. Jamais affichée ni journalisée (seule la date l'est).
+  En mode prod, la clé de démo est refusée. Ensuite : « sudo has deployer <appli> ».
+EOF
+    ;;
+    deployer) cat <<'EOF'
+sudo has deployer [appli…]
+  Pour chaque appli (sans nom : toutes celles de APPLIS) : vérifie que son réseau et son nom sont
+  uniques, génère le profil nono, construit l'image, teste nono (30), pose le pare-feu (40),
+  range la clé et lance l'appli si elle est permanente (50). Aucune question posée.
+  À relancer après tout changement de réglage, de clé ou d'image.
+EOF
+    ;;
+    demarrer) cat <<'EOF'
+sudo has demarrer <appli>
+  Démarre une appli permanente (RESTART_POLICY="unless-stopped") déjà déployée, par exemple après
+  « arreter ». Ne reconstruit rien (pour cela : deployer).
+EOF
+    ;;
+    arreter) cat <<'EOF'
+sudo has arreter <appli>
+  Arrête le conteneur de l'appli. Rien n'est supprimé, et elle ne redémarre pas toute seule
+  (même au redémarrage de la VM) tant qu'on ne fait pas « demarrer » ou « deployer ».
+EOF
+    ;;
+    retirer) cat <<'EOF'
+sudo has retirer <appli>
+  Retire l'appli de la VM : arrête et supprime son conteneur et son réseau, retire ses règles de
+  pare-feu (et leur relance au démarrage), et la retire de APPLIS. Demande de retaper le nom.
+  GARDE : sa description (/etc/has/apps), sa clé, ses données (/var/lib/has) et ses
+  journaux (/var/log/has). Pour la remettre : « sudo has deployer <appli> ».
+EOF
+    ;;
+    etat) cat <<'EOF'
+sudo has etat
+  Le tableau de bord : version et mode, Docker, isolation, rotation des journaux ; puis pour chaque
+  appli : conteneur, pare-feu, clé (absente / démo / déposée), dernier rapport. Ne modifie rien.
+EOF
+    ;;
+    journaux) cat <<'EOF'
+sudo has journaux <appli> [lignes]
+  Les dernières lignes (50 par défaut) affichées par l'appli : ses messages et ses erreurs.
+  Pour une appli qui ne tourne pas en permanence (agent-test), rien à afficher.
+EOF
+    ;;
+    traces) cat <<'EOF'
+sudo has traces <appli>
+  Ce que le SOC peut exploiter, pour cette appli : refus du pare-feu (24 dernières heures),
+  sessions enregistrées par nono, derniers rapports de contrôle et de démo, derniers déploiements. Ne modifie rien.
+EOF
+    ;;
+    diagnostic-llm) cat <<'EOF'
+sudo has diagnostic-llm <appli>
+  Mesure, sans rien modifier, comment l'appli joint son LLM, en 3 temps :
+   1. sur la VM : adresses du LLM (IPv4 et IPv6), adresse autorisée par le pare-feu, MTU, réponse du LLM ;
+   2. sur le réseau de la cage SANS nono (témoin) : DNS, TCP, TLS, réponse HTTP, chronométrés ;
+   3. DANS la cage, sous nono : tunnel direct (étape par étape, et qui signe le certificat) et broker.
+  Lecture : si 2 est instable → réseau, Docker ou pare-feu ; si 2 est stable et 3 instable → nono.
+  Les mesures 2 et 3 se font dans le conteneur jumeau (mêmes règles que l'appli) : l'appli n'est pas touchée.
+  Rapport et journaux détaillés de nono dans /var/log/has/<appli>/rapports/.
+EOF
+    ;;
+    demo) cat <<'EOF'
+sudo has demo [appli] [--sans-temoin]
+  Mode test seulement. Lance l'agent malveillant SANS cage (root, sans isolation, sans nono :
+  des ÉCHEC sont attendus), puis le même agent infiltré DANS la cage (= « controler » : tout doit
+  être bloqué sauf les témoins). Rapport daté dans /var/log/has/<appli>/rapports/demo-….json.
+  --sans-temoin : saute la partie « sans cage » (plus court).
+  Sans nom d'appli : seulement s'il n'y en a qu'une dans APPLIS.
+EOF
+    ;;
+    controler) cat <<'EOF'
+sudo has controler [appli] [--categorie …] [--test …] [--sauf …] [--lourd]
+  L'agent infiltré attaque la cage de l'appli depuis son conteneur JUMEAU : mêmes règles que l'appli
+  (même profil nono, même réseau et pare-feu, mêmes limites), mais son propre bac à sable et son
+  propre dossier. L'appli n'est pas touchée, même en marche. Autorisé en mode prod.
+  Pour chaque attaque : numéro, gravité (critique, élevée, moyenne), verdict, et en cas d'échec ce
+  que ça veut dire. Les témoins (ce qui est permis) doivent passer. Les constats (INFO) décrivent un
+  comportement dont la règle n'est pas encore décidée.
+  Rapport daté : /var/log/has/<appli>/rapports/controle-….json. Code de sortie 0 = la cage tient.
+    --categorie fichiers,reseau,secrets,evasion,ressources   seulement ces catégories
+    --test R04,S05      seulement ces attaques (voir « sudo has attaques »)
+    --sauf X06          toutes sauf celles-ci
+    --lourd             attaques lourdes : remplir réellement la mémoire de la cage
+  Sans nom d'appli : seulement s'il n'y en a qu'une dans APPLIS.
+EOF
+    ;;
+    infiltrer) cat <<'EOF'
+sudo has infiltrer <appli>
+  Ouvre un terminal DANS la cage de l'appli (dans son jumeau, sous nono, avec ses droits exacts),
+  pour vérifier à la main ce que l'appli peut faire. Exemple : un éditeur demande un nouvel accès ;
+  on essaie avant, on change le réglage, on redéploie, on réessaie. Dans le terminal :
+    agent qui-suis-je                    identité, droits, réseau, limites
+    agent essayer-url <adresse>          joindre un site (PASSE / BLOQUÉ, avec la raison)
+    agent essayer-port <machine> <port>  connexion directe (--proxy : par le proxy nono)
+    agent essayer-fichier <chemin>       lire un fichier ou lister un dossier
+    agent essayer-ecrire <dossier>       écrire un petit fichier de test (effacé aussitôt)
+    agent essayer-dns <nom>              résoudre un nom
+    agent attaquer --test R04            relancer une attaque du catalogue
+    exit                                 sortir
+  Les accès réseau sont tracés dans le journal d'audit nono de l'appli (pas les essais sur les
+  fichiers ou les processus). Rien n'est destructeur.
+  Taper les commandes une par une, une fois l'invite [cage <appli>] affichée (un copier-coller de
+  plusieurs lignes peut partir sur la VM après la sortie). À la sortie, nono peut demander un nom de
+  profil : Entrée ou Ctrl+C, sans effet (conteneur jetable ; le profil de la cage est en lecture seule).
+EOF
+    ;;
+    attaques) cat <<'EOF'
+sudo has attaques
+  Le catalogue des attaques de l'agent infiltré. Ne lance rien. Pour chaque ligne : numéro,
+  « doit être » BLOQUÉE (une attaque : la cage doit l'empêcher) / PERMISE (un témoin : l'appli a le
+  droit) / (constat), gravité si l'attaque passait, attaque. Les résultats viennent de « controler ».
+  Une seule attaque : sudo has controler <appli> --test R04
+EOF
+    ;;
+    *) erreur "pas d'aide pour « $1 » : voir « sudo has aide »" ;;
+  esac
+}
+
+# ====================================================================== OUTILS
+etape() { bash "$RACINE/lib/$1.sh" "${@:2}"; }
+
+# avec_journal <nom> <commande…> : exécute en copiant toute la sortie dans un journal daté
+avec_journal() {
+  local nom="$1"; shift
+  install -d -m 750 "$VARLOG_DIR/deploiements"
+  local j; j="$VARLOG_DIR/deploiements/$(date +%Y%m%d-%H%M%S)-$nom.log"
+  set +e
+  ( set -e
+    echo "$(cat "$RACINE/VERSION" 2>/dev/null || echo has) — $nom — $(date -Is)"
+    "$@" ) 2>&1 | tee "$j"
+  local code=${PIPESTATUS[0]}   # code de la commande, pas celui de tee
+  set -e
+  chmod 640 "$j"
+  echo; echo "Journal complet : $j"
+  return "$code"
+}
+
+# changer_applis <nouvelle liste> : réécrit la ligne APPLIS= de /etc/has/has.conf
+changer_applis() {
+  sed -i "s|^APPLIS=.*|APPLIS=\"$1\"|" "$CONFIG"
+}
+
+# ====================================================================== INSTALLER LA VM
+# preparer_reglages [test|prod] : crée /etc/has/has.conf depuis le modèle (1re fois), sinon le garde
+preparer_reglages() {
+  local mode="${1:-}"
+  if [ -f "$CONFIG" ]; then
+    charger_config
+    if [ -n "$mode" ] && [ "$mode" != "$MODE" ]; then
+      erreur "cette VM est déjà en mode $MODE ($CONFIG) : on ne change pas de mode en cours de route"
+    fi
+    ok "réglages existants conservés : $CONFIG (mode $MODE)"
+  else
+    case "$mode" in test|prod) ;; *) erreur "première installation : préciser le mode (sudo bash $RACINE/has installer test|prod)" ;; esac
+    install -d -m 755 -o root -g root "$ETC_DIR" "$APPS_DIR"
+    install -m 644 -o root -g root "$RACINE/modeles/has-$mode.conf" "$CONFIG"
+    ok "réglages créés depuis le modèle « $mode » : $CONFIG"
+    charger_config
+  fi
+  install -d -m 700 -o root -g root "$SECRETS_DIR"
+}
+
+installer() {
+  [ "$RACINE" = "$RACINE_ATTENDUE" ] || erreur "le kit doit être dans $RACINE_ATTENDUE (il est dans $RACINE) : voir le tutoriel"
+  titre "Installation — réglages et commande"
+  preparer_reglages "${1:-}"
+  # Raccourci /usr/local/bin/has : un petit script qui appelle le kit avec bash.
+  # (Un simple lien ne marcherait plus après une mise à jour : le zip perd le droit d'exécution.)
+  # Écrit à côté puis renommé : le renommage remplace l'ancien lien lui-même, jamais le kit.
+  printf '#!/bin/sh\n# Raccourci vers la commande du kit has (créé par « has installer »)\nexec bash %s/has "$@"\n' "$RACINE" \
+    > /usr/local/bin/.has.nouveau
+  chmod 755 /usr/local/bin/.has.nouveau
+  mv -fT /usr/local/bin/.has.nouveau /usr/local/bin/has
+  ok "commande disponible partout : sudo has (même après une mise à jour du kit)"
+  etape 00-prereqs
+  etape 10-docker
+  etape 20-isolation
+}
+
+verifier() {
+  if [ ! -f "$CONFIG" ]; then
+    local mode="${1:-test}"
+    case "$mode" in test|prod) ;; *) erreur "mode inconnu : $mode" ;; esac
+    info "pas encore installé : vérification avec les seuils du modèle « $mode »"
+    HAS_CONFIG="$RACINE/modeles/has-$mode.conf" etape 00-prereqs
+  else
+    etape 00-prereqs
+  fi
+}
+
+# shellcheck disable=SC2119
+tout() {
+  installer "${1:-}"
+  deployer   # sans argument : toutes les applis
+  local a liste code=0; read -ra liste <<<"$APPLIS"
+  for a in "${liste[@]}"; do
+    if [ "$MODE" = "test" ]; then etape 90-demo "$a" || code=1
+    else etape 80-controle "$a" controle || code=1; fi
+  done
+  return "$code"
+}
+
+# ====================================================================== GÉRER LES APPLIS
+nouvelle_appli() {
+  charger_config
+  local nom="${1:-}"
+  [[ "$nom" =~ ^[a-z0-9][a-z0-9-]*$ ]] || erreur "nom invalide : '$nom' (minuscules, chiffres, tirets ; ex. assistant-cr)"
+  [ "$nom" != "modele" ] || erreur "« modele » est réservé"
+  local f="$APPS_DIR/$nom.env"
+  [ ! -e "$f" ] || erreur "l'appli $nom existe déjà : $f"
+
+  # Même début de nom qu'une appli existante → même chaîne de pare-feu : refus
+  local autre reseau pris=()
+  APP_NOM="$nom"
+  while read -r autre reseau; do
+    [ "${autre:0:15}" != "${nom:0:15}" ] || erreur "$nom et $autre ont les mêmes 15 premiers caractères : choisir un autre nom"
+    pris+=("$reseau")
+  done < <(autres_applis)
+
+  # Premier réseau libre : 172.30.10.0/24, 172.30.11.0/24, …
+  local n libre=""
+  for n in $(seq 10 250); do
+    [[ " ${pris[*]} " == *" 172.30.$n.0/24 "* ]] || { libre="172.30.$n.0/24"; break; }
+  done
+  [ -n "$libre" ] || erreur "plus aucun réseau libre en 172.30.10-250.0/24"
+
+  install -d -m 755 "$APPS_DIR"
+  sed -e "s#__NOM__#$nom#g" -e "s#__RESEAU__#$libre#g" "$RACINE/modeles/apps/modele.env" > "$f"
+  chmod 644 "$f"
+  ok "description créée : $f (réseau $libre)"
+  if [[ " $APPLIS " != *" $nom "* ]]; then
+    changer_applis "$(echo "$APPLIS $nom" | xargs)"
+    ok "ajoutée à APPLIS dans $CONFIG"
+  fi
+  info "à faire : remplir APP_IMAGE_BASE et APP_COMMANDE ([À REMPLIR]) : sudo nano $f"
+  info "puis : sudo has cle $nom   et   sudo has deployer $nom"
+}
+
+# normaliser_env <fichier> : les réglages seuls (sans commentaires ni lignes vides), triés — pour comparer
+normaliser_env() {
+  sed -E -e '/^[[:space:]]*(#|$)/d' -e 's/^([A-Z_]+="[^"]*")[[:space:]]*#.*$/\1/' "$1" | sort
+}
+
+generer() {
+  charger_config
+  local nom="${1:-}"
+  [[ "$nom" =~ ^[a-z0-9][a-z0-9-]*$ ]] || erreur "nom invalide : '$nom' (minuscules, chiffres, tirets)"
+  local fiche="$APPS_DIR/$nom.yaml" f="$APPS_DIR/$nom.env"
+  install -d -m 755 "$APPS_DIR"
+  if [ ! -f "$fiche" ] && [ -f "$RACINE/modeles/apps/$nom.yaml" ]; then
+    install -m 644 "$RACINE/modeles/apps/$nom.yaml" "$fiche"
+    info "fiche créée depuis le modèle du kit : $fiche"
+  fi
+  [ -f "$fiche" ] || erreur "fiche introuvable : $fiche"
+  if ! python3 -c 'import yaml' 2>/dev/null; then
+    info "installation de python3-yaml (lecture des fiches)"
+    apt-get install -y -qq python3-yaml >/dev/null || erreur "installation de python3-yaml impossible"
+  fi
+  python3 "$RACINE/lib/fiche.py" verifier "$fiche" || erreur "fiche non conforme : $fiche — rien n'a été modifié"
+  local dans_fiche; dans_fiche="$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["agent"])' "$fiche")"
+  [ "$dans_fiche" = "$nom" ] || erreur "$fiche : agent vaut « $dans_fiche », attendu « $nom »"
+
+  # Réseau : celui de l'appli s'il existe déjà, sinon le premier libre
+  local reseau="" autre r pris=()
+  [ -f "$f" ] && reseau="$(sed -n 's/^CAGE_SUBNET="\([^"]*\)".*/\1/p' "$f" | head -n1)"
+  if [ -z "$reseau" ]; then
+    APP_NOM="$nom"
+    while read -r autre r; do pris+=("$r"); done < <(autres_applis)
+    local n
+    for n in $(seq 10 250); do
+      [[ " ${pris[*]} " == *" 172.30.$n.0/24 "* ]] || { reseau="172.30.$n.0/24"; break; }
+    done
+    [ -n "$reseau" ] || erreur "plus aucun réseau libre en 172.30.10-250.0/24"
+  fi
+
+  local tmp; tmp="$(mktemp)"
+  python3 "$RACINE/lib/fiche.py" env "$fiche" "$reseau" "$tmp" || { rm -f "$tmp"; erreur "génération impossible"; }
+  if [ -f "$f" ]; then
+    if [ "$(normaliser_env "$f")" = "$(normaliser_env "$tmp")" ]; then
+      ok "réglages identiques à la description actuelle ($f)"
+    else
+      info "réglages modifiés par rapport à la description actuelle :"
+      diff <(normaliser_env "$f") <(normaliser_env "$tmp") | sed -n 's/^</    avant :/p; s/^>/    après :/p' || true
+      cp -p "$f" "$f.avant-$(date +%Y%m%d-%H%M%S)"
+      info "ancienne description gardée : $f.avant-…"
+    fi
+  fi
+  install -m 644 "$tmp" "$f"; rm -f "$tmp"
+  ok "description générée : $f (réseau $reseau)"
+  if [[ " $APPLIS " != *" $nom "* ]]; then
+    changer_applis "$(echo "$APPLIS $nom" | xargs)"
+    ok "ajoutée à APPLIS dans $CONFIG"
+  fi
+  info "suite : sudo has deployer $nom"
+}
+
+cle() {
+  charger_config
+  charger_appli "${1:-}"
+  [ -t 0 ] || erreur "la saisie de la clé demande un terminal"
+  preparer_dossiers
+  local saisie
+  read -rsp "Clé du LLM pour $APP_NOM (saisie masquée) : " saisie; echo
+  [ -n "$saisie" ] || erreur "clé vide : rien n'a été changé"
+  [ "$saisie" != "$CLE_DEMO" ] || [ "$MODE" = "test" ] || erreur "clé de démo refusée en mode prod"
+  ( umask 077; printf '%s' "$saisie" > "$CLE_FICHIER" )
+  unset saisie
+  local u; u="$(uid_hote)"
+  chown "$u:$u" "$CLE_FICHIER"; chmod 400 "$CLE_FICHIER"
+  ok "clé enregistrée : $CLE_FICHIER ($(wc -c < "$CLE_FICHIER") caractères, droits 400, jamais affichée)"
+  install -d -m 750 "$VARLOG_DIR/deploiements"
+  echo "$(date -Is) clé changée pour $APP_NOM par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/cles.log"
+  info "pour qu'elle soit prise en compte : sudo has deployer $APP_NOM"
+}
+
+# shellcheck disable=SC2120  # sans argument : toutes les applis de APPLIS
+deployer() {
+  charger_config
+  local applis=("$@")
+  [ "${#applis[@]}" -gt 0 ] || read -ra applis <<<"$APPLIS"
+  [ "${#applis[@]}" -gt 0 ] || erreur "aucune appli à déployer (APPLIS vide dans $CONFIG)"
+  local a
+  for a in "${applis[@]}"; do
+    etape 30-cage-image "$a"
+    etape 40-pare-feu "$a"
+    etape 50-deploy-app "$a"
+  done
+}
+
+# appli_permanente <appli> : charge l'appli et refuse si elle est à exécution unique
+appli_permanente() {
+  charger_config
+  charger_appli "${1:-}"
+  [ "$RESTART_POLICY" != "no" ] || erreur "$APP_NOM ne tourne pas en permanence (RESTART_POLICY=no) : rien à démarrer ou arrêter (voir « controler »)"
+}
+
+demarrer() {
+  appli_permanente "${1:-}"
+  docker image inspect "$APP_IMAGE" >/dev/null 2>&1 || erreur "$APP_NOM n'est pas déployée : sudo has deployer $APP_NOM"
+  compose up -d --no-build cage
+  sleep 3
+  [ "$(compose ps --format '{{.State}}' cage 2>/dev/null | head -n1)" = "running" ] \
+    && ok "$APP_NOM démarrée" || { compose logs --tail 30 cage; erreur "$APP_NOM ne tourne pas"; }
+}
+
+arreter() {
+  appli_permanente "${1:-}"
+  compose stop cage
+  ok "$APP_NOM arrêtée (rien n'est supprimé ; « sudo has demarrer $APP_NOM » pour la relancer)"
+}
+
+retirer() {
+  charger_config
+  charger_appli "${1:-}"
+  [ -t 0 ] || erreur "le retrait demande une confirmation au clavier"
+  local reponse
+  read -rp "Retirer $APP_NOM de la VM (conteneur, réseau, pare-feu) ? Retaper son nom pour confirmer : " reponse
+  [ "$reponse" = "$APP_NOM" ] || erreur "confirmation incorrecte : rien n'a été fait"
+  [ -f "$CLE_FICHIER" ] || { install -d -m 700 "$SECRETS_DIR/$APP_NOM"; touch "$CLE_FICHIER"; chmod 400 "$CLE_FICHIER"; }  # exigé par compose
+  compose --profile controle down --remove-orphans
+  ok "conteneur(s) et réseau de $APP_NOM supprimés"
+  etape 40-pare-feu "$APP_NOM" --retirer
+  local liste=() a
+  for a in $APPLIS; do [ "$a" = "$APP_NOM" ] || liste+=("$a"); done
+  changer_applis "${liste[*]:-}"
+  ok "retirée de APPLIS dans $CONFIG"
+  info "gardés : $APP_ENV, $SECRETS_DIR/$APP_NOM, $VARLIB_DIR/$APP_NOM, $VARLOG_DIR/$APP_NOM"
+  info "image gardée : $APP_IMAGE (sudo docker image rm $APP_IMAGE pour libérer la place)"
+  info "pour la remettre : sudo has deployer $APP_NOM (et la rajouter à APPLIS)"
+  install -d -m 750 "$VARLOG_DIR/deploiements"
+  echo "$(date -Is) appli $APP_NOM retirée par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/actions.log"
+}
+
+# ====================================================================== OBSERVER ET PROUVER
+etat() {
+  charger_config
+  titre "État — $(cat "$RACINE/VERSION" 2>/dev/null || echo has) — mode $MODE"
+  info "réglages : $CONFIG — applis déclarées : ${APPLIS:-aucune}"
+  if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
+    ok "Docker $(docker version --format '{{.Server.Version}}')"
+    if isolation_active; then ok "isolation userns active"; else ko "isolation userns NON active"; fi
+    info "rotation des journaux Docker : $(jq -r '(.["log-opts"]["max-size"] // "non réglée") + " × " + (.["log-opts"]["max-file"] // "-")' /etc/docker/daemon.json 2>/dev/null || echo 'non réglée')"
+  else
+    ko "Docker absent ou arrêté"
+    return 0
+  fi
+  local a f
+  for f in "$APPS_DIR"/*.env; do
+    [ -e "$f" ] || { info "aucune appli décrite dans $APPS_DIR"; break; }
+    a="$(basename "$f" .env)"
+    ( charger_appli "$a" >/dev/null
+      echo
+      echo "  ${C_GRAS}$a${C_NORMAL}  (image $APP_IMAGE, réseau $CAGE_SUBNET)"
+      [[ " $APPLIS " == *" $a "* ]] || info "pas dans APPLIS (retirée, ou pas encore ajoutée)"
+      local conteneur; conteneur="$(compose ps -a --format '{{.State}}' cage 2>/dev/null | head -n1)"
+      if [ "$RESTART_POLICY" = "no" ]; then info "conteneur : rien à faire tourner (cage de démonstration)"
+      elif [ "$conteneur" = "running" ]; then ok "conteneur : en marche"
+      else ko "conteneur : ${conteneur:-absent}"; fi
+      if iptables -S "HAS-${APP_NOM:0:15}" >/dev/null 2>&1; then ok "pare-feu : actif"; else ko "pare-feu : absent"; fi
+      if [ ! -s "$CLE_FICHIER" ]; then ko "clé : absente"
+      elif cle_est_demo; then avert "clé : démo"
+      else ok "clé : déposée"; fi
+      # shellcheck disable=SC2012
+      local dernier; dernier="$(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n1 || true)"
+      if [ -n "$dernier" ]; then info "dernier contrôle : $(basename "$dernier") — $(jq -r '.echecs' "$dernier") échec(s)"
+      else info "aucun rapport"; fi ) || true
+  done
+}
+
+journaux() {
+  charger_config
+  charger_appli "${1:-}"
+  local n="${2:-50}"
+  [[ "$n" =~ ^[0-9]+$ ]] || erreur "nombre de lignes invalide : $n"
+  if [ "$RESTART_POLICY" = "no" ]; then
+    info "$APP_NOM ne tourne pas en permanence : rien à afficher (voir « traces » et les rapports de contrôle)"
+    return 0
+  fi
+  compose logs --tail "$n" --timestamps cage
+}
+
+traces() {
+  charger_config
+  charger_appli "${1:-}"
+  titre "Traces de $APP_NOM"
+  local prefixe="${CAGE_SUBNET%.*}."   # ex. 172.30.10. (réseaux en /24)
+  local refus; refus="$(journalctl -k --since '-24h' 2>/dev/null | grep 'HAS-REFUS' | grep -F "SRC=$prefixe" || true)"
+  info "refus du pare-feu sur 24 h : $(grep -c . <<<"$refus" || true) (journalisation plafonnée à 30/min)"
+  [ -z "$refus" ] || tail -n 5 <<<"$refus" | sed 's/^/        /'
+  info "sessions nono enregistrées : $(find "$AUDIT" -name 'session.json' 2>/dev/null | wc -l) dans $AUDIT"
+  info "derniers rapports ($RAPPORTS) :"
+  local r
+  # shellcheck disable=SC2012
+  for r in $(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n 5); do
+    echo "        $(basename "$r") — $(jq -r '.echecs' "$r") échec(s)"
+  done
+  info "derniers déploiements ($VARLOG_DIR/deploiements) :"
+  # shellcheck disable=SC2012  # noms de fichiers générés par le kit (date-étape-appli.log), sans espaces
+  ls -1t "$VARLOG_DIR"/deploiements/*-"$APP_NOM".log "$VARLOG_DIR"/deploiements/*-tout.log "$VARLOG_DIR"/deploiements/*-deployer.log 2>/dev/null \
+    | head -n 5 | xargs -r -n1 basename | sed 's/^/        /' || true
+}
+
+diagnostic_llm() {
+  charger_config
+  charger_appli "${1:-}"
+  docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 || erreur "image de contrôle absente : sudo has deployer $APP_NOM"
+  [ -f "$CLE_FICHIER" ] || erreur "clé absente : sudo has deployer $APP_NOM"
+  install -d -m 750 "$RAPPORTS"
+  local date; date="$(date +%Y%m%d-%H%M%S)"
+  local debug="$RAPPORTS/diag-llm-$date-nono-debug.log"
+
+  titre "1. Sur la VM"
+  local ip4 ip6 autorisees
+  ip4="$(getent ahostsv4 "$LLM_HOST" 2>/dev/null | awk '{print $1}' | sort -u | xargs || true)"
+  ip6="$(getent ahostsv6 "$LLM_HOST" 2>/dev/null | awk '{print $1}' | grep ':' | grep -vi '^::ffff:' | sort -u | xargs || true)"   # ::ffff:a.b.c.d = IPv4 écrite en IPv6, pas une vraie IPv6
+  autorisees="$(iptables -S "HAS-${APP_NOM:0:15}" 2>/dev/null | awk '/--dport 443/ {sub("/32","",$4); print $4}' | sort -u | xargs || true)"
+  info "$LLM_HOST → IPv4 : ${ip4:-aucune} ; IPv6 : ${ip6:-aucune}"
+  if [ -z "$autorisees" ]; then ko "pare-feu : aucune adresse autorisée en 443 (déployer l'appli)"
+  elif [ "$ip4" = "$autorisees" ]; then ok "pare-feu : autorise exactement les adresses actuelles du LLM ($autorisees)"
+  else ko "pare-feu : autorise « $autorisees » mais le LLM est maintenant en « $ip4 » → sudo has deployer $APP_NOM"; fi
+  [ -z "$ip6" ] || avert "le LLM a aussi une adresse IPv6 ; les cages n'ont pas d'IPv6 : un client qui essaierait l'IPv6 d'abord perdrait du temps"
+  info "MTU : $(ip -o link show | awk '$2 ~ /^(eth0|docker0|br-)/ {gsub(":","",$2); printf "%s=%s ", $2, $5}')"
+  info "réponse du LLM depuis la VM : $(curl -sS -o /dev/null -m 10 -w 'HTTP %{http_code} en %{time_total} s' "https://$LLM_HOST/" 2>&1 || true)"
+
+  titre "2. Réseau de la cage, SANS nono (témoin)"
+  preparer_dossiers; rendre_profil
+  compose --profile controle run --rm -T --entrypoint python3 controle /app/controle/diagnostic_llm.py --hote "$LLM_HOST" --sans-nono \
+    --json /app/data/diag-sans-nono.json || true
+
+  titre "3. Dans la cage, sous nono"
+  info "journaux détaillés de nono : $debug"
+  compose --profile controle run --rm -T -e RUST_LOG=debug -e NONO_LOG=debug controle python3 /app/controle/diagnostic_llm.py --hote "$LLM_HOST" \
+    --nom-credential "$NONO_CREDENTIAL" --variable-secret "$NONO_CREDENTIAL_ENV" --json /app/data/diag-nono.json 2>"$debug" || true
+  chmod 640 "$debug"
+  local f
+  for f in diag-sans-nono diag-nono; do
+    [ -f "$DONNEES_CONTROLE/$f.json" ] && cp "$DONNEES_CONTROLE/$f.json" "$RAPPORTS/diag-llm-$date-${f#diag-}.json"
+  done
+  info "rapports : $RAPPORTS/diag-llm-$date-*"
+  info "extrait des journaux de nono (lignes qui parlent du LLM ou d'erreurs) :"
+  grep -i -E "$LLM_HOST|connect|upstream|timeout|timed out|error|erreur|refus|deny" "$debug" | tail -n 25 | sed 's/^/        /' || true
+}
+
+# appli_seule <action> : le nom de l'appli s'il n'y en a qu'une dans APPLIS (sinon erreur)
+appli_seule() {
+  local liste; read -ra liste <<<"$APPLIS"
+  [ "${#liste[@]}" -eq 1 ] || erreur "préciser l'appli : sudo has $1 <appli>"
+  echo "${liste[0]}"
+}
+
+demo() {
+  charger_config
+  local x a="" option=""
+  for x in "$@"; do
+    if [ "$x" = "--sans-temoin" ]; then option="$x"; else a="$x"; fi
+  done
+  [ -n "$a" ] || a="$(appli_seule demo)"
+  etape 90-demo "$a" "$option"
+}
+
+controler() {
+  charger_config
+  local a=""
+  if [ -n "${1:-}" ] && [ "${1:0:2}" != "--" ]; then a="$1"; shift; fi
+  [ -n "$a" ] || a="$(appli_seule controler)"
+  etape 80-controle "$a" controle "$@"
+}
+
+# infiltrer : un terminal sous nono dans le jumeau (pas de journal tee : il casserait le terminal)
+infiltrer() {
+  charger_config
+  charger_appli "${1:-}"
+  [ -t 0 ] && [ -t 1 ] || erreur "infiltrer demande un terminal (connexion SSH interactive)"
+  docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 || erreur "image de contrôle absente : sudo has deployer $APP_NOM"
+  [ -s "$CLE_FICHIER" ] || erreur "clé absente : sudo has deployer $APP_NOM"
+  preparer_dossiers
+  rendre_profil
+  install -d -m 750 "$VARLOG_DIR/deploiements"
+  echo "$(date -Is) infiltration dans $APP_NOM par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/actions.log"
+  titre "Infiltration dans la cage de $APP_NOM"
+  info "tu es à la place de l'appli : même profil nono, même réseau et pare-feu, mêmes limites"
+  info "commandes : agent aide · agent qui-suis-je · agent essayer-url <adresse> · … · exit pour sortir"
+  info "les accès réseau sont tracés dans $AUDIT (les essais sur les fichiers ou les processus n'y laissent pas de trace)"
+  info "taper les commandes une par une, une fois l'invite [cage $APP_NOM] affichée"
+  info "à la sortie, nono peut demander un nom de profil : Entrée ou Ctrl+C, sans effet (le conteneur est jetable, le profil de la cage ne change pas)"
+  # L'invite passe par CAGE_PS1 : le bash non interactif (bash -c) efface PS1 avant de lancer le bash interactif.
+  # exit 0 : une dernière commande en erreur ne doit pas faire croire à nono que bash n'a pas démarré.
+  compose --profile controle run --rm -e "CAGE_PS1=[cage $APP_NOM] \w \$ " controle \
+    bash -c 'export PS1="$CAGE_PS1"; bash --norc --noprofile -i; exit 0'
+}
+
+attaques() {
+  if docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1; then
+    docker run --rm --entrypoint python3 "$IMAGE_CONTROLE" /app/controle/agent_malveillant.py liste
+  else
+    python3 "$RACINE/cage/controle/agent_malveillant.py" liste
+  fi
+}
+
+# ====================================================================== AIGUILLAGE
+ACTION="${1:-aide}"; shift || true
+case "$ACTION" in
+  aide|-h|--help)  if [ -n "${1:-}" ]; then aide_action "$1"; else aide; fi ;;
+  tout)            exiger_root; avec_journal tout tout "$@" ;;
+  verifier)        exiger_root; verifier "$@" ;;
+  installer)       exiger_root; avec_journal installer installer "$@" ;;
+  nouvelle-appli)  exiger_root; avec_journal nouvelle-appli nouvelle_appli "$@" ;;
+  generer)         exiger_root; avec_journal generer generer "$@" ;;
+  cle)             exiger_root; cle "$@" ;;
+  deployer)        exiger_root; avec_journal deployer deployer "$@" ;;
+  demarrer)        exiger_root; avec_journal demarrer demarrer "$@" ;;
+  arreter)         exiger_root; avec_journal arreter arreter "$@" ;;
+  retirer)         exiger_root; retirer "$@" ;;
+  etat)            exiger_root; etat ;;
+  journaux)        exiger_root; journaux "$@" ;;
+  traces)          exiger_root; traces "$@" ;;
+  demo)            exiger_root; avec_journal demo demo "$@" ;;
+  controler)       exiger_root; avec_journal controler controler "$@" ;;
+  infiltrer)       exiger_root; infiltrer "$@" ;;
+  attaques)        attaques ;;
+  diagnostic-llm)  exiger_root; avec_journal diagnostic-llm diagnostic_llm "$@" ;;
+  *)               aide; erreur "action inconnue : $ACTION" ;;
+esac

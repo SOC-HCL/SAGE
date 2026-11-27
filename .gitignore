@@ -1,0 +1,12 @@
+# Ne jamais versionner de secret ni d'état de VM : seuls le kit et les modèles vont dans le dépôt.
+*.env
+!modeles/apps/*.env
+*.key
+llm_api_key
+secrets/
+*.log
+*.tgz
+*.zip
+__pycache__/
+*.pyc
+.env.avant-*

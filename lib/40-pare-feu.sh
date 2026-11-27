@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# 40-pare-feu.sh — 2e mur réseau (en plus de l'allowlist nono) :
+# la cage ne peut sortir QUE vers les IP du LLM en 443. Tout le reste est
+# refusé et journalisé (préfixe "HAS-REFUS" dans le journal noyau).
+# Rendu persistant au redémarrage via un service systemd.
+#   Appelé par : sudo has deployer <appli> | tout, et au démarrage de la VM (service systemd)
+#   Retirer les règles d'une appli : sudo bash /opt/has/lib/40-pare-feu.sh <appli> --retirer
+
+source "$(dirname "$0")/commun.sh"
+exiger_root
+charger_config
+charger_appli "${1:-}"
+
+CHAINE="HAS-${APP_NOM:0:15}"
+UNITE="has-pare-feu@${APP_NOM}.service"
+
+titre "40 — Pare-feu de la cage : $APP_NOM ($CAGE_SUBNET)"
+
+retirer() {
+  iptables -D DOCKER-USER -s "$CAGE_SUBNET" -j "$CHAINE" 2>/dev/null || true
+  iptables -D INPUT -s "$CAGE_SUBNET" -j "$CHAINE-HOTE" 2>/dev/null || true
+  for c in "$CHAINE" "$CHAINE-HOTE"; do
+    iptables -F "$c" 2>/dev/null || true
+    iptables -X "$c" 2>/dev/null || true
+  done
+}
+
+if [ "${2:-}" = "--retirer" ] || [ "$PARE_FEU_ACTIF" != "oui" ]; then
+  retirer
+  systemctl disable --now "$UNITE" >/dev/null 2>&1 || true
+  avert "règles de pare-feu retirées pour $APP_NOM"
+  exit 0
+fi
+
+iptables -L DOCKER-USER -n >/dev/null 2>&1 || erreur "chaîne DOCKER-USER absente : Docker est-il démarré ?"
+
+# IP actuelles du LLM (⚠ si le fournisseur change d'IP, relancer ce script ;
+# l'allowlist nono, elle, filtre par nom et reste la frontière principale)
+mapfile -t IPS < <(getent ahostsv4 "$LLM_HOST" | awk '{print $1}' | sort -u)
+[ "${#IPS[@]}" -gt 0 ] || erreur "impossible de résoudre $LLM_HOST"
+
+retirer
+
+# Sorties de la cage vers l'extérieur (trafic routé → DOCKER-USER)
+iptables -N "$CHAINE"
+iptables -A "$CHAINE" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+iptables -A "$CHAINE" -d 169.254.169.254 -j LOG --log-prefix "HAS-REFUS IMDS " -m limit --limit 10/min
+iptables -A "$CHAINE" -d 169.254.169.254 -j DROP
+for ip in "${IPS[@]}"; do
+  iptables -A "$CHAINE" -d "$ip" -p tcp --dport 443 -j RETURN
+done
+iptables -A "$CHAINE" -j LOG --log-prefix "HAS-REFUS " -m limit --limit 30/min
+iptables -A "$CHAINE" -j DROP
+iptables -I DOCKER-USER -s "$CAGE_SUBNET" -j "$CHAINE"
+
+# Accès de la cage aux services de la VM elle-même (SSH, etc.) → interdit
+iptables -N "$CHAINE-HOTE"
+iptables -A "$CHAINE-HOTE" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+iptables -A "$CHAINE-HOTE" -j LOG --log-prefix "HAS-REFUS HOTE " -m limit --limit 10/min
+iptables -A "$CHAINE-HOTE" -j DROP
+iptables -I INPUT -s "$CAGE_SUBNET" -j "$CHAINE-HOTE"
+
+ok "sortie autorisée uniquement vers $LLM_HOST (${IPS[*]}) en 443"
+ok "IMDS Azure (169.254.169.254) bloquée"
+ok "accès de la cage à la VM elle-même bloqué"
+
+# Persistance : réappliquer après chaque démarrage de Docker
+cat > /etc/systemd/system/has-pare-feu@.service <<EOF
+[Unit]
+Description=Pare-feu HAS pour l'appli %i
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $RACINE/lib/40-pare-feu.sh %i
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable "$UNITE" >/dev/null 2>&1
+ok "règles rendues persistantes ($UNITE)"

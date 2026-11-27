@@ -1,0 +1,89 @@
+# docker-compose.yml — GABARIT de la cage (identique pour toutes les applis)
+# Ne pas lancer à la main : passer par « sudo has … », qui charge
+# /etc/has/has.conf + /etc/has/apps/<appli>.env et génère le profil nono.
+# Emplacements (calculés par lib/commun.sh) : GENERE, DONNEES, DONNEES_CONTROLE, AUDIT (dans /var/lib
+# et /var/log), CLE_FICHIER (dans /etc/has/secrets).
+#
+# Deux conteneurs par appli, avec EXACTEMENT les mêmes protections (bloc x-protections ci-dessous) :
+#   cage      l'appli de l'éditeur, sous nono ;
+#   controle  le jumeau : l'agent infiltré, lancé à la demande (« has controler / infiltrer »).
+# Le jumeau ne partage avec l'appli que ses règles : il a son propre bac à sable nono, ses propres
+# limites et son propre dossier de données. Il ne peut donc ni gêner l'appli ni toucher à ses données.
+
+x-protections: &protections
+  # Couche 1 — isolation des utilisateurs : root du conteneur ≠ root de la VM.
+  # Imposée par Docker lui-même (userns-remap, étape 20) à TOUS les conteneurs : rien à écrire ici.
+
+  # Couche 2 — durcissement du conteneur
+  user: "${APP_UID}:${APP_UID}"   # jamais root
+  cap_drop: [ALL]                 # aucune capacité système
+  security_opt:
+    - no-new-privileges:true      # pas d'élévation de privilèges
+  read_only: true                 # système de fichiers en lecture seule…
+  tmpfs:
+    - /tmp:size=${TMP_LIMIT},mode=1777   # …sauf /tmp en mémoire (TMP_LIMIT, 256m par défaut ; nono y occupe ~35 Mo)
+    - /home/cage:size=16m,mode=1777   # dossier personnel de nono (hors de /tmp)
+  pids_limit: ${PIDS_LIMIT}
+  mem_limit: ${MEM_LIMIT}
+  cpus: ${CPU_LIMIT}
+  # Pas de privileged, pas de docker.sock, pas de port exposé.
+
+  # Couche 3 — nono (point d'entrée des deux images) : profil de l'appli, monté en lecture seule
+  environment:
+    HOME: /home/cage
+    XDG_STATE_HOME: /audit        # journaux d'audit nono → /var/log/has/<appli>/audit sur la VM
+
+  # La vraie clé : lisible par nono (proxy, hors bac à sable), PAS par le programme cagé
+  secrets:
+    - source: llm_api_key
+      target: llm_api_key
+
+  # Couche 4 — réseau de l'appli, filtré par son pare-feu (étape 40)
+  networks: [reseau-cage]
+
+services:
+
+  # ------------------------------------------------------------ l'appli
+  cage:
+    <<: *protections
+    build:
+      context: .
+      args:
+        APP_IMAGE_BASE: ${APP_IMAGE_BASE}
+        NONO_URL: ${NONO_URL}
+        NONO_SHA256: ${NONO_SHA256}
+    image: ${APP_IMAGE}
+    command: ${APP_COMMANDE}
+    volumes:
+      - ${GENERE}/nono-profile.json:/etc/nono/profile.json:ro
+      - ${DONNEES}:/app/data        # seul dossier inscriptible par l'appli
+      - ${AUDIT}:/audit             # écrit par nono (hors d'atteinte de l'appli)
+    restart: ${RESTART_POLICY}
+
+  # ------------------------------------------------------------ le jumeau : l'agent infiltré
+  controle:
+    <<: *protections
+    profiles: [controle]            # jamais démarré avec l'appli : seulement par has controler / infiltrer
+    build:
+      context: .
+      dockerfile: controle/Dockerfile
+      args:
+        NONO_URL: ${NONO_URL}
+        NONO_SHA256: ${NONO_SHA256}
+    image: ${IMAGE_CONTROLE}
+    volumes:
+      - ${GENERE}/nono-profile.json:/etc/nono/profile.json:ro   # LE MÊME profil que l'appli
+      - ${DONNEES_CONTROLE}:/app/data   # son propre dossier : jamais les données de l'appli
+      - ${AUDIT}:/audit                 # ses attaques sont tracées avec celles de l'appli (visibles du SOC)
+    restart: "no"
+
+secrets:
+  llm_api_key:
+    file: ${CLE_FICHIER}
+
+networks:
+  reseau-cage:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${CAGE_SUBNET}
