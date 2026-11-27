@@ -1,4 +1,6 @@
-# has — la cage pour applis d’IA tierces (Docker isolé + nono + pare-feu)
+# Hospital Agent Sandbox (HAS) — la cage pour agents d’IA tiers (Docker isolé + nono + pare-feu)
+
+Commande, dossiers et images : `has`. Documentation complète : le Guide et le Tutoriel (documents Word du projet).
 
 ## La règle du kit
 
@@ -6,7 +8,8 @@
 |---|---|---|
 | `/opt/has/` | **le kit** (ce dossier) | **jamais** : remplacé en bloc à chaque mise à jour |
 | `/etc/has/has.conf` | les réglages de la VM (mode test/prod, applis, versions) | **oui**, c'est là qu'on règle |
-| `/etc/has/apps/<appli>.env` | la description d'une appli | **oui** |
+| `/etc/has/apps/<appli>.yaml` | **la fiche** d'un agent (image, limites, flux, actions) | **oui**, c'est la seule entrée par agent |
+| `/etc/has/apps/<appli>.env` | la description d'une appli, **générée** depuis la fiche par `has generer` | non (on modifie la fiche) |
 | `/etc/has/secrets/<appli>/` | les clés | seulement via `sudo has cle <appli>` |
 | `/var/lib/has/<appli>/` | données de l'appli + fichiers générés (profil nono) | non (le kit s'en occupe) |
 | `/var/log/has/` | journaux : déploiements, audit nono, rapports | lecture (SOC) |
@@ -34,7 +37,8 @@ sudo has verifier [test|prod]       vérifier la VM (ne modifie rien)
 sudo has installer [test|prod]      réglages, Docker, isolation, rotation des journaux (00, 10, 20)
 
 GÉRER LES APPLIS
-sudo has nouvelle-appli <nom>       créer la description d'une appli (réseau libre choisi)
+sudo has generer <appli>            vérifier la fiche <appli>.yaml et générer sa description (réseau libre choisi)
+sudo has nouvelle-appli <nom>       sans fiche : créer une description à remplir à la main
 sudo has cle <appli>                déposer la clé du LLM (saisie masquée)
 sudo has deployer [appli…]          image, pare-feu, lancement (30, 40, 50)
 sudo has demarrer|arreter <appli>   démarrer / arrêter une appli permanente
@@ -75,9 +79,10 @@ Sur une VM déjà isolée, cette règle ne s'applique plus.
 ## Contenu du kit
 
 ```
-has          la commande
+has              la commande
 VERSION
-modeles/         has-test.conf, has-prod.conf, apps/agent-test.env, apps/modele.env (copiés dans /etc)
+modeles/         has-test.conf, has-prod.conf, apps/agent-test.yaml (fiche modèle), apps/agent-test.env, apps/modele.env
+lib/fiche.py     lit et vérifie une fiche, génère la description (.env)
 lib/             commun.sh + les étapes 00 à 90 (appelées par la commande ; 80 = contrôle par l'agent infiltré)
 cage/            gabarits de la cage : Dockerfile (appli + nono), docker-compose.yml (appli + jumeau),
                  demo-sans-cage.yml (démo seulement), entrypoint.sh, nono-profile.tpl.json
