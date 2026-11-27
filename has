@@ -21,12 +21,15 @@ INSTALLER LA VM
   has installer [test|prod]      réglages, Docker, isolation, rotation des journaux (étapes 00, 10, 20)
 
 GÉRER LES APPLIS
+  has ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
+                                 tout en une commande : image, fiche, generer, clé, deployer, controler
   has nouvelle-appli <nom>       créer la description d'une appli (/etc/has/apps/<nom>.env)
   has generer <appli>            générer la description depuis la fiche de l'agent (<appli>.yaml)
   has cle <appli>                déposer ou changer la clé du LLM (saisie masquée)
   has deployer [appli…]          construire, pare-feu, lancer (étapes 30, 40, 50) — sans nom : toutes
+  has lancer <appli>             lancer une fois un agent « à la demande » dans sa cage, et voir ce qu'il affiche
   has demarrer <appli>           démarrer une appli permanente déjà déployée
-  has arreter <appli>            arrêter une appli (rien n'est supprimé)
+  has arreter <appli>            arrêter une appli, ou interrompre un « lancer » en cours (rien n'est supprimé)
   has retirer <appli>            retirer une appli de la VM (garde réglages, clé, données, journaux)
 
 OBSERVER ET PROUVER
@@ -72,6 +75,19 @@ sudo has installer [test|prod]
   Le mode d'une VM ne change plus ensuite (test reste test, prod reste prod).
 EOF
     ;;
+    ajouter) cat <<'EOF'
+sudo has ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
+  Ajoute (ou met à jour) un agent en une seule commande, dans l'ordre, et s'arrête au premier problème :
+    1. vérifie la fiche (rien n'est modifié si elle n'est pas conforme) ;
+    2. si --image : vérifie l'empreinte du fichier (--empreinte, donnée par le fournisseur),
+       charge l'image (docker load) et vérifie qu'elle porte le nom écrit dans la fiche ;
+       sans --image : l'image sera téléchargée au déploiement ;
+    3. range la fiche dans /etc/has/apps/<agent>.yaml (l'ancienne est gardée en copie datée) ;
+    4. generer ; 5. la clé : demandée en mode prod si absente, clé de démo en mode test ;
+    6. deployer ; 7. controler : l'agent infiltré attaque la cage → « LA CAGE TIENT » attendu.
+  Exemple : sudo has ajouter ~/assistant-cr.yaml --image ~/assistant-cr.tar --empreinte 3f2a…
+EOF
+    ;;
     generer) cat <<'EOF'
 sudo has generer <appli>
   Lit la fiche de l'agent /etc/has/apps/<appli>.yaml, la vérifie, et GÉNÈRE
@@ -104,6 +120,13 @@ sudo has deployer [appli…]
   À relancer après tout changement de réglage, de clé ou d'image.
 EOF
     ;;
+    lancer) cat <<'EOF'
+sudo has lancer <appli>
+  Lance UNE fois l'agent dans sa cage (sous nono, avec toutes les protections), affiche ce qu'il
+  écrit, puis supprime le conteneur à la fin. Pour un agent « lancé à la demande » (permanent: non).
+  Un agent permanent se démarre avec « demarrer » et se lit avec « journaux ».
+EOF
+    ;;
     demarrer) cat <<'EOF'
 sudo has demarrer <appli>
   Démarre une appli permanente (RESTART_POLICY="unless-stopped") déjà déployée, par exemple après
@@ -112,8 +135,9 @@ EOF
     ;;
     arreter) cat <<'EOF'
 sudo has arreter <appli>
-  Arrête le conteneur de l'appli. Rien n'est supprimé, et elle ne redémarre pas toute seule
+  Agent permanent : arrête son conteneur. Rien n'est supprimé, et il ne redémarre pas tout seul
   (même au redémarrage de la VM) tant qu'on ne fait pas « demarrer » ou « deployer ».
+  Agent à la demande : interrompt un lancement en cours (« lancer ») ; sinon, rien à faire.
 EOF
     ;;
     retirer) cat <<'EOF'
@@ -407,6 +431,87 @@ cle() {
   info "pour qu'elle soit prise en compte : sudo has deployer $APP_NOM"
 }
 
+# ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>] : un agent en une commande
+ajouter() {
+  charger_config
+  local fiche="${1:-}" tar="" attendu=""
+  [ -n "$fiche" ] || erreur "usage : sudo has ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]"
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --image) tar="${2:-}"; shift 2 || shift ;;
+      --empreinte) attendu="${2:-}"; attendu="${attendu#sha256:}"; shift 2 || shift ;;
+      *) erreur "option inconnue : $1 (voir sudo has aide ajouter)" ;;
+    esac
+  done
+  [ -f "$fiche" ] || erreur "fiche introuvable : $fiche"
+
+  titre "1/7 — Vérifier la fiche"
+  if ! python3 -c 'import yaml' 2>/dev/null; then
+    info "installation de python3-yaml (lecture des fiches)"
+    apt-get install -y -qq python3-yaml >/dev/null || erreur "installation de python3-yaml impossible"
+  fi
+  python3 "$RACINE/lib/fiche.py" verifier "$fiche" || erreur "fiche non conforme : rien n'a été fait"
+  local nom image
+  nom="$(python3 -c 'import sys,yaml; print(str(yaml.safe_load(open(sys.argv[1]))["agent"]).strip())' "$fiche")"
+  image="$(python3 -c 'import sys,yaml; print(str(yaml.safe_load(open(sys.argv[1]))["image"]).strip())' "$fiche")"
+  ok "fiche conforme : agent $nom, image $image"
+
+  titre "2/7 — L'image du fournisseur"
+  if [ -n "$tar" ]; then
+    [ -f "$tar" ] || erreur "fichier image introuvable : $tar"
+    local calcule; calcule="$(sha256sum "$tar" | cut -d' ' -f1)"
+    if [ -n "$attendu" ]; then
+      [ "$calcule" = "$attendu" ] || erreur "empreinte différente de celle du fournisseur : fichier modifié ou incomplet — rien n'a été chargé (calculée : $calcule)"
+      ok "empreinte du fichier conforme à celle du fournisseur ($calcule)"
+    else
+      avert "pas d'empreinte fournie : à comparer à celle du fournisseur → $calcule"
+    fi
+    local charge; charge="$(docker load -i "$tar" 2>&1)" || erreur "chargement impossible : $charge"
+    info "docker load : $(echo "$charge" | tail -n 2 | tr '\n' ' ')"
+    docker image inspect "$image" >/dev/null 2>&1 \
+      || erreur "l'image chargée ne s'appelle pas « $image » comme dans la fiche ($(echo "$charge" | sed -n 's/^Loaded image: //p' | head -n1)) : corriger le champ image de la fiche"
+    ok "image chargée sur la VM : $image"
+  else
+    info "pas de fichier image : $image sera téléchargée au déploiement (registre)"
+  fi
+
+  titre "3/7 — Ranger la fiche"
+  install -d -m 755 "$APPS_DIR"
+  local cible="$APPS_DIR/$nom.yaml"
+  if [ "$(readlink -f "$fiche")" = "$(readlink -f "$cible" 2>/dev/null || true)" ]; then
+    ok "fiche déjà en place : $cible"
+  else
+    if [ -f "$cible" ] && ! cmp -s "$fiche" "$cible"; then
+      cp -p "$cible" "$cible.avant-$(date +%Y%m%d-%H%M%S)"
+      info "ancienne fiche gardée : $cible.avant-…"
+    fi
+    install -m 644 "$fiche" "$cible"
+    ok "fiche rangée : $cible"
+  fi
+
+  titre "4/7 — Générer la description"
+  generer "$nom"
+
+  titre "5/7 — La clé du LLM"
+  charger_appli "$nom" >/dev/null
+  if [ -s "$CLE_FICHIER" ]; then
+    ok "clé déjà déposée : gardée (pour la changer : sudo has cle $nom)"
+  elif [ "$MODE" = "prod" ]; then
+    cle "$nom"
+  else
+    info "mode test : clé de démo (vraie clé plus tard : sudo has cle $nom, puis sudo has deployer $nom)"
+  fi
+
+  titre "6/7 — Déployer"
+  deployer "$nom"
+
+  titre "7/7 — L'agent infiltré attaque la cage"
+  controler "$nom"
+  install -d -m 750 "$VARLOG_DIR/deploiements"
+  echo "$(date -Is) agent $nom ajouté par ${SUDO_USER:-root} (fiche $fiche${tar:+, image $tar})" >> "$VARLOG_DIR/deploiements/actions.log"
+}
+
 # shellcheck disable=SC2120  # sans argument : toutes les applis de APPLIS
 deployer() {
   charger_config
@@ -428,6 +533,17 @@ appli_permanente() {
   [ "$RESTART_POLICY" != "no" ] || erreur "$APP_NOM ne tourne pas en permanence (RESTART_POLICY=no) : rien à démarrer ou arrêter (voir « controler »)"
 }
 
+lancer() {
+  charger_config
+  charger_appli "${1:-}"
+  [ "$RESTART_POLICY" = "no" ] || erreur "$APP_NOM tourne en permanence : utiliser « sudo has demarrer $APP_NOM » puis « sudo has journaux $APP_NOM »"
+  docker image inspect "$APP_IMAGE" >/dev/null 2>&1 || erreur "$APP_NOM n'est pas déployée : sudo has deployer $APP_NOM"
+  info "lancement de $APP_NOM dans sa cage : $APP_COMMANDE"
+  local code=0
+  compose run --rm -T cage || code=$?
+  [ "$code" -eq 0 ] && ok "$APP_NOM a terminé normalement" || avert "$APP_NOM s'est arrêtée avec le code $code"
+}
+
 demarrer() {
   appli_permanente "${1:-}"
   docker image inspect "$APP_IMAGE" >/dev/null 2>&1 || erreur "$APP_NOM n'est pas déployée : sudo has deployer $APP_NOM"
@@ -438,7 +554,17 @@ demarrer() {
 }
 
 arreter() {
-  appli_permanente "${1:-}"
+  charger_config
+  charger_appli "${1:-}"
+  if [ "$RESTART_POLICY" = "no" ]; then
+    # agent « à la demande » : arrêter un lancement en cours (sudo has lancer), s'il y en a un
+    local ids; ids="$(docker ps -q --filter "label=com.docker.compose.project=has-${APP_NOM}" --filter "label=com.docker.compose.service=cage")"
+    if [ -z "$ids" ]; then ok "$APP_NOM ne tourne pas : rien à arrêter"; return 0; fi
+    # shellcheck disable=SC2086
+    docker stop $ids >/dev/null
+    ok "$APP_NOM arrêtée (lancement interrompu ; rien n'est supprimé de sa configuration)"
+    return 0
+  fi
   compose stop cage
   ok "$APP_NOM arrêtée (rien n'est supprimé ; « sudo has demarrer $APP_NOM » pour la relancer)"
 }
@@ -640,8 +766,10 @@ case "$ACTION" in
   installer)       exiger_root; avec_journal installer installer "$@" ;;
   nouvelle-appli)  exiger_root; avec_journal nouvelle-appli nouvelle_appli "$@" ;;
   generer)         exiger_root; avec_journal generer generer "$@" ;;
+  ajouter)         exiger_root; avec_journal ajouter ajouter "$@" ;;
   cle)             exiger_root; cle "$@" ;;
   deployer)        exiger_root; avec_journal deployer deployer "$@" ;;
+  lancer)          exiger_root; avec_journal lancer lancer "$@" ;;
   demarrer)        exiger_root; avec_journal demarrer demarrer "$@" ;;
   arreter)         exiger_root; avec_journal arreter arreter "$@" ;;
   retirer)         exiger_root; retirer "$@" ;;

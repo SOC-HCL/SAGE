@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiche d'admission d'un agent — Hospital Agent Sandbox (HAS)</title>
+<!--
+  Hospital Agent Sandbox (HAS) — page de saisie de la fiche d'un agent.
+  Un seul fichier, sans serveur, sans bibliothèque ni police externe : rien n'est envoyé nulle part.
+  Le fournisseur décrit son agent, sa matrice de flux et sa matrice d'actions ; chaque ligne reçoit le
+  verdict du référentiel ; la page produit la fiche YAML et les commandes de déploiement
+  (sudo has ajouter …). Les contrôles reprennent ceux de lib/fiche.py : une fiche déclarée
+  « prête » est acceptée par le kit.
+-->
+<style>
+  :root{
+    --papier:#f3f6f7; --blanc:#ffffff; --encre:#14222e; --doux:#566676; --trait:#d6dee4; --trait-fort:#b9c6d0;
+    --ardoise:#24527a; --ardoise-clair:#e7eef5;
+    --permis:#1e7a46; --permis-f:#e5f3ea; --demande:#9a5d00; --demande-f:#fbf0dc;
+    --interdit:#b3261e; --interdit-f:#fbe9e7; --pasencore:#5e6b78; --pasencore-f:#eceff2;
+    --titre: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+    --texte: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    --mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+  body{margin:0;overflow-x:hidden;background:var(--papier);color:var(--encre);font:15px/1.55 var(--texte)}
+  a{color:var(--ardoise)}
+  :focus-visible{outline:3px solid #7fa6cc;outline-offset:2px}
+
+  /* ---------- En-tête et parcours (le mini tutoriel) ---------- */
+  .entete{background:var(--blanc);border-bottom:1px solid var(--trait)}
+  .entete-in{max-width:1440px;margin:0 auto;padding:22px 32px 0}
+  .marque{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .marque h1{font:600 26px/1.15 var(--titre);letter-spacing:.01em;margin:0}
+  .marque p{margin:0;color:var(--doux);font-size:14px}
+  .parcours{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);counter-reset:etape}
+  .parcours li{counter-increment:etape}
+  .parcours a{display:block;text-decoration:none;color:inherit;padding:12px 16px 14px 0;border-bottom:3px solid transparent}
+  .parcours a:hover{border-bottom-color:var(--trait-fort)}
+  .parcours .n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--trait-fort);font:600 13px var(--titre);margin-right:8px;color:var(--doux)}
+  .parcours .n::before{content:counter(etape)}
+  .parcours b{font:600 15px var(--titre);letter-spacing:.01em}
+  .parcours span.dit{display:block;color:var(--doux);font-size:13px;margin:4px 0 0 32px;max-width:32ch}
+  .parcours li[data-etat="ok"] .n{background:var(--permis);border-color:var(--permis);color:#fff}
+  .parcours li[data-etat="ok"] .n::before{content:"✓"}
+  .parcours li[data-etat="ko"] .n{border-color:var(--interdit);color:var(--interdit)}
+  @media (max-width:900px){.parcours{grid-template-columns:1fr 1fr}.parcours span.dit{display:none}}
+
+  .avant{max-width:1440px;margin:16px auto 0;padding:0 32px}
+  .avant div{background:var(--ardoise-clair);border-left:4px solid var(--ardoise);padding:12px 16px;display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
+  .avant p{margin:0;font-size:14px;max-width:110ch}
+  .avant button{flex:none}
+
+  /* ---------- Mise en page ---------- */
+  .page{max-width:1440px;margin:0 auto;padding:20px 32px 48px;display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:28px;align-items:start}
+  @media (max-width:1150px){.page{grid-template-columns:minmax(0,1fr)}aside{position:static}}
+  @media (max-width:760px){.page,.entete-in,.avant{padding-left:14px;padding-right:14px}.bloc{padding:18px 16px}.avant div{flex-direction:column}td.vd{min-width:0}}
+
+  .bloc{background:var(--blanc);border:1px solid var(--trait);border-radius:10px;padding:22px 24px 24px;margin-bottom:20px;scroll-margin-top:16px}
+  .bloc > h2{font:600 20px/1.2 var(--titre);margin:0 0 4px;display:flex;align-items:center;gap:10px}
+  .bloc > h2 .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ardoise);color:#fff;font-size:15px}
+  .bloc > p.dit{color:var(--doux);margin:0 0 18px;max-width:80ch;font-size:14px}
+  h3{font:600 16px var(--titre);margin:22px 0 4px}
+  h3 + p.dit{color:var(--doux);margin:0 0 12px;max-width:80ch;font-size:13.5px}
+
+  .champs{display:grid;grid-template-columns:repeat(12,1fr);gap:14px 16px}
+  .c3{grid-column:span 3}.c4{grid-column:span 4}.c6{grid-column:span 6}.c8{grid-column:span 8}.c12{grid-column:span 12}
+  @media (max-width:760px){.c3,.c4,.c6,.c8{grid-column:span 12}}
+  label{display:block;font-weight:600;font-size:13px;margin-bottom:4px}
+  label small{font-weight:400;color:var(--doux)}
+  input,select{width:100%;padding:8px 10px;border:1px solid var(--trait-fort);border-radius:6px;font:inherit;font-size:14.5px;background:#fff;color:var(--encre)}
+  input::placeholder{color:#93a1ad}
+  input.mono{font-family:var(--mono);font-size:13.5px}
+  .verdict-champ{min-height:0;margin-top:5px;font-size:12.5px;color:var(--doux)}
+
+  /* ---------- Matrices ---------- */
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{text-align:left;font-weight:600;font-size:12.5px;color:var(--doux);padding:0 8px 8px 0;border-bottom:1px solid var(--trait)}
+  td{padding:10px 8px 10px 0;border-bottom:1px solid #edf1f4;vertical-align:top}
+  td input,td select{font-size:13.5px;padding:7px 8px}
+  td.vd{min-width:190px}
+  .suppr{border:none;background:none;color:var(--doux);font-size:18px;line-height:1;padding:6px 8px;border-radius:6px;cursor:pointer}
+  .suppr:hover{background:var(--interdit-f);color:var(--interdit)}
+  @media (max-width:760px){
+    thead{display:none}
+    table,tbody,tr,td{display:block;width:100%}
+    tr{border:1px solid var(--trait);border-radius:8px;padding:8px 12px;margin-bottom:10px}
+    td{border:none;padding:6px 0}
+    td[data-libelle]::before{content:attr(data-libelle);display:block;font-weight:600;font-size:12.5px;margin-bottom:3px}
+  }
+  .ajouts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+
+  .pastille{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:600}
+  .p-permis{color:var(--permis);background:var(--permis-f)}
+  .p-demande{color:var(--demande);background:var(--demande-f)}
+  .p-interdit,.p-erreur{color:var(--interdit);background:var(--interdit-f)}
+  .p-pasencore{color:var(--pasencore);background:var(--pasencore-f)}
+  .raison{display:block;color:var(--doux);font-size:12.5px;margin-top:4px;max-width:34ch}
+
+  button{font:inherit;font-size:14px;border:1px solid var(--trait-fort);background:#fff;color:var(--encre);padding:8px 14px;border-radius:6px;cursor:pointer}
+  button:hover{background:#eef2f5}
+  button.principal{background:var(--ardoise);border-color:var(--ardoise);color:#fff;font-weight:600}
+  button.principal:hover{background:#1b4062}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  select.bouton{width:auto;padding:8px 12px}
+
+  /* ---------- Colonne de droite : le bracelet ---------- */
+  aside{position:sticky;top:16px}
+  .bracelet{position:relative;background:var(--blanc);border:1px solid var(--trait);border-radius:44px;padding:16px 30px 16px 30px;margin-bottom:16px;overflow:hidden}
+  .bracelet .clip{position:absolute;right:0;top:0;bottom:0;width:14px;background:var(--pasencore)}
+  .bracelet[data-etat="pret"] .clip{background:var(--permis)}
+  .bracelet[data-etat="bloque"] .clip{background:var(--interdit)}
+  .bracelet .nom{font:600 26px/1.1 var(--titre);letter-spacing:.02em;word-break:break-all}
+  .bracelet .nom.vide{color:#a4b1bc}
+  .bracelet .detail{font:13px/1.4 var(--mono);color:var(--doux);margin-top:3px;word-break:break-all}
+  .bracelet .etat{margin-top:8px;font-weight:600;font-size:14px}
+  .bracelet[data-etat="pret"] .etat{color:var(--permis)}
+  .bracelet[data-etat="bloque"] .etat{color:var(--interdit)}
+
+  .panneau{background:var(--blanc);border:1px solid var(--trait);border-radius:10px;padding:18px 20px}
+  .liste{margin:0 0 6px;padding-left:18px;font-size:13.5px}
+  .liste li{margin:3px 0}
+  .liste.ko li::marker{color:var(--interdit)}
+  .liste.revue li::marker{color:var(--demande)}
+  .liste-titre{font-weight:600;font-size:13.5px;margin:0 0 4px}
+  .liste-titre.ko{color:var(--interdit)}.liste-titre.revue{color:var(--demande)}
+
+  .onglets{display:flex;gap:4px;border-bottom:1px solid var(--trait);margin:16px 0 12px}
+  .onglets button{border:none;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 12px;font-weight:600;color:var(--doux)}
+  .onglets button[aria-selected="true"]{color:var(--encre);border-bottom-color:var(--ardoise)}
+  pre{background:#13202b;color:#e3ebf2;padding:14px 16px;border-radius:8px;font:12.5px/1.5 var(--mono);overflow:auto;margin:0;white-space:pre-wrap;word-break:break-word}
+  #yaml{max-height:42vh}
+  .cmd h4{font:600 14px var(--titre);margin:2px 0 4px}
+  .cmd p{margin:0 0 8px;color:var(--doux);font-size:13px}
+  .cmd pre{margin-bottom:14px}
+  .actions-bas{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .discret{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:12px;border-top:1px solid var(--trait)}
+  .discret button{font-size:13px;padding:6px 10px}
+
+  details.ref{margin-top:4px}
+  details.ref summary{cursor:pointer;font-weight:600}
+  .ref table{margin-top:10px;font-size:13px}
+  .ref td,.ref th{padding:7px 10px 7px 0}
+  .cache{display:none!important}
+  .deux{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+  @media (max-width:900px){.deux{grid-template-columns:1fr}}
+  .paquet{margin:0;padding-left:20px;font-size:14px}
+  .paquet li{margin:6px 0;max-width:62ch}
+  code{font-family:var(--mono);font-size:.92em;background:#eef2f5;padding:1px 4px;border-radius:4px}
+  .bloc .deux h3{margin-top:4px}
+</style>
+</head>
+<body>
+
+<header class="entete">
+  <div class="entete-in">
+    <div class="marque">
+      <h1>Fiche d'admission d'un agent</h1>
+      <p>Hospital Agent Sandbox (HAS) — rien de ce que vous saisissez ne quitte ce navigateur.</p>
+    </div>
+    <ol class="parcours" aria-label="Les quatre étapes">
+      <li id="et-1"><a href="#bloc-agent"><span class="n" aria-hidden="true"></span><b>Décrire l'agent</b><span class="dit">Son nom, l'image Docker livrée par le fournisseur, la commande qui le lance.</span></a></li>
+      <li id="et-2"><a href="#bloc-flux"><span class="n" aria-hidden="true"></span><b>Déclarer ses flux</b><span class="dit">Vers qui il parle. Le flux vers le LLM est déjà rempli.</span></a></li>
+      <li id="et-3"><a href="#bloc-actions"><span class="n" aria-hidden="true"></span><b>Déclarer ses actions</b><span class="dit">Chaque appel permis, écrit méthode + chemin.</span></a></li>
+      <li id="et-4"><a href="#colonne"><span class="n" aria-hidden="true"></span><b>Déployer</b><span class="dit">Télécharger la fiche, la copier sur la VM avec l'image, lancer la commande affichée.</span></a></li>
+    </ol>
+  </div>
+</header>
+
+<div class="avant" id="avant">
+  <div>
+    <p><strong>Avant de commencer, ayez sous la main le paquet du fournisseur</strong> (détaillé juste en dessous) : le fichier .tar de l'image et son empreinte, la commande qui lance l'agent, et la liste de ses flux et de ses appels. Chaque ligne reçoit un verdict au fil de la saisie : <span class="pastille p-permis">Permis</span> <span class="pastille p-demande">Sur demande</span> (validé par le SOC) <span class="pastille p-interdit">Interdit</span> <span class="pastille p-pasencore">Pas encore pris en charge</span>.</p>
+    <button type="button" id="fermer-avant">Compris</button>
+  </div>
+</div>
+
+<main class="page">
+<div>
+  <section class="bloc" id="bloc-paquet">
+    <h2>Ce que le fournisseur doit livrer</h2>
+    <p class="dit">Un agent n'entre dans HAS qu'avec ce paquet complet. Tout ce qui figure dans la fiche ci-dessous en vient.</p>
+    <div class="deux">
+      <div>
+        <h3>Le paquet</h3>
+        <ol class="paquet">
+          <li><strong>L'image Docker de l'agent, en fichier .tar</strong> (<code>docker save -o agent.tar editeur/agent:1.0</code>). Elle contient tout le logiciel : HAS n'installe rien d'autre.</li>
+          <li><strong>L'empreinte SHA-256 du fichier</strong> (<code>sha256sum agent.tar</code>), envoyée par un autre canal que le fichier, par exemple par mail.</li>
+          <li><strong>Le nom et la version de l'image</strong>, tels qu'ils ressortent du .tar (ex. <code>editeur/agent:1.0</code>). Jamais « latest ».</li>
+          <li><strong>La commande qui lance l'agent</strong> (la ligne CMD de son Dockerfile).</li>
+          <li><strong>La matrice de flux</strong> : chaque destination que l'agent joint (adresse, port, protocole, authentification).</li>
+          <li><strong>La matrice d'actions</strong> : chaque appel qu'il fait sur ces flux (méthode + chemin), avec ce que l'appel fait en clair.</li>
+          <li><strong>Ses limites</strong> : mémoire, processeurs, processus, /tmp.</li>
+        </ol>
+        <p class="dit" style="margin-top:8px">Aucune clé ni aucun mot de passe dans l'image ou le paquet : la clé du LLM est déposée par le SOC sur la VM.</p>
+      </div>
+      <div>
+        <h3>Ce que la cage impose à l'agent</h3>
+        <ul class="paquet">
+          <li>Il tourne sans droits d'administrateur (utilisateur 10001), sans aucun privilège.</li>
+          <li>Il ne peut écrire que dans <code>/app/data</code> et <code>/tmp</code> : le reste est en lecture seule.</li>
+          <li>Il lit l'adresse du LLM dans <code>&lt;NOM&gt;_BASE_URL</code> (ex. <code>SCALEWAY_BASE_URL</code>) et sa clé dans la variable déclarée : il n'y trouve qu'un jeton de remplacement, la vraie clé est ajoutée en route.</li>
+          <li>Il ne joint que les flux déclarés, et seulement avec les appels déclarés. Tout le reste est refusé et tracé.</li>
+          <li>Il n'ouvre aucun port d'écoute.</li>
+          <li>Pour l'instant, l'image doit contenir <code>/bin/sh</code> et Python 3 (le test de démarrage de HAS les utilise).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="bloc" id="bloc-agent">
+    <h2><span class="n">1</span>Décrire l'agent</h2>
+    <p class="dit">Le fournisseur livre une image Docker qui contient son logiciel. HAS en construit une copie avec nono, puis lance l'agent sous nono avec la commande indiquée ici.</p>
+    <div class="champs">
+      <div class="c4"><label for="agent">Nom de l'agent <small>minuscules, chiffres, tirets</small></label><input id="agent" placeholder="ex. assistant-cr" autocomplete="off"><div class="verdict-champ" id="v-agent"></div></div>
+      <div class="c3"><label for="version">Version</label><input id="version" placeholder="ex. 1.0" autocomplete="off"><div class="verdict-champ" id="v-version"></div></div>
+      <div class="c4"><label for="permanent">Fonctionnement</label><select id="permanent"><option value="non">lancé à la demande</option><option value="oui">en permanence (service)</option></select></div>
+
+      <div class="c6"><label for="image">Image Docker <small>nom donné par le fournisseur</small></label><input id="image" class="mono" placeholder="ex. editeur/assistant:1.0" autocomplete="off"><div class="verdict-champ" id="v-image"></div></div>
+      <div class="c6"><label for="commande">Commande qui lance l'agent <small>la ligne CMD de son Dockerfile</small></label><input id="commande" class="mono" placeholder="ex. python3 /app/main.py" autocomplete="off"><div class="verdict-champ" id="v-commande"></div></div>
+
+      <div class="c4"><label for="livraison">Livraison de l'image</label><select id="livraison"><option value="fichier">fichier .tar (docker save)</option><option value="registre">registre (téléchargée au déploiement)</option></select></div>
+      <div class="c8" id="bloc-tar"><label for="fichier">Fichier .tar sur la VM</label><input id="fichier" class="mono" placeholder="ex. assistant-cr.tar" autocomplete="off"><div class="verdict-champ">Juste le nom s'il est copié par scp dans votre dossier de la VM (~). S'il est déjà ailleurs sur la VM, son chemin depuis ~ : ex. fournisseur-fictif/agent-fictif.tar.</div></div>
+      <div class="c12" id="bloc-empreinte"><label for="empreinte">Empreinte SHA-256 du fichier <small>donnée par le fournisseur avec le fichier</small></label><input id="empreinte" class="mono" placeholder="ex. 3f2a… (64 caractères)" autocomplete="off"><div class="verdict-champ" id="v-empreinte"></div></div>
+    </div>
+
+    <h3>Limites de la cage</h3>
+    <p class="dit">Les plafonds de l'agent sur la VM HAS, à ne pas dépasser : mémoire pleine, l'agent est arrêté ; plus de processus possibles, il ne peut plus en lancer. Ce ne sont pas les ressources de l'appli cible (Easily…), qui se déclare dans les flux et les actions.</p>
+    <div class="champs">
+      <div class="c3"><label for="memoire">Mémoire maximale</label><input id="memoire" value="2g"><div class="verdict-champ" id="v-memoire"></div></div>
+      <div class="c3"><label for="cpu">Processeurs au plus</label><input id="cpu" value="2"><div class="verdict-champ" id="v-cpu"></div></div>
+      <div class="c3"><label for="processus">Processus au plus</label><input id="processus" value="256"><div class="verdict-champ" id="v-processus"></div></div>
+      <div class="c3"><label for="tmp">/tmp au plus</label><input id="tmp" value="256m"><div class="verdict-champ" id="v-tmp"></div></div>
+    </div>
+  </section>
+
+  <section class="bloc" id="bloc-flux">
+    <h2><span class="n">2</span>Déclarer ses flux</h2>
+    <p class="dit">Une ligne par connexion : vers qui l'agent parle, ou qui lui parle. La réponse revient par la même connexion, il n'y a pas de flux retour à déclarer. Tout ce qui n'est pas déclaré est bloqué.</p>
+    <table>
+      <thead><tr><th>Type</th><th>Destination</th><th style="width:70px">Port</th><th>Authentification</th><th>Nom court</th><th>Variable de la clé</th><th>Verdict</th><th><span class="cache">Retirer</span></th></tr></thead>
+      <tbody id="flux"></tbody>
+    </table>
+    <div class="ajouts">
+      <select id="flux-connu" class="bouton" aria-label="Ajouter un flux connu"><option value="">Ajouter un flux connu…</option></select>
+      <button type="button" id="ajout-flux">Ajouter un autre flux</button>
+    </div>
+  </section>
+
+  <section class="bloc" id="bloc-actions">
+    <h2><span class="n">3</span>Déclarer ses actions</h2>
+    <p class="dit">Une ligne par chose que l'agent fait sur un flux. La cage ne garantit une action que si elle s'écrit comme un appel précis : une méthode et un chemin. Une action décrite seulement en clair (« écrire un compte rendu dans Easily ») part en revue SOC.</p>
+    <table>
+      <thead><tr><th>Flux</th><th>Action, en clair</th><th style="width:110px">Méthode</th><th>Chemin</th><th>Verdict</th><th><span class="cache">Retirer</span></th></tr></thead>
+      <tbody id="actions"></tbody>
+    </table>
+    <div class="ajouts"><button type="button" id="ajout-action">Ajouter une action</button></div>
+  </section>
+
+  <section class="bloc">
+    <details class="ref">
+      <summary>Le référentiel appliqué aux verdicts</summary>
+      <table>
+        <thead><tr><th>Sujet</th><th>Permis</th><th>Sur demande (revue SOC)</th><th>Interdit</th></tr></thead>
+        <tbody>
+          <tr><td>Livraison</td><td>image figée : fichier .tar avec son empreinte, ou registre avec @sha256:…</td><td>image avec un simple numéro de version, en test seulement</td><td>code source sans image ; étiquette « latest »</td></tr>
+          <tr><td>Limites de la cage</td><td>les valeurs demandées par le fournisseur</td><td>—</td><td>sans limite</td></tr>
+          <tr><td>Flux vers le LLM (HTTPS + clé d'API)</td><td>avec actions déclarées (prouvé)</td><td>sans action déclarée</td><td>clé lisible par l'agent</td></tr>
+          <tr><td>Flux vers une autre API (HTTPS + clé)</td><td>—</td><td>oui, à prouver</td><td>Internet libre</td></tr>
+          <tr><td>Base de données (port TCP)</td><td>—</td><td>oui, à prouver</td><td>port ou protocole non déclaré</td></tr>
+          <tr><td>Flux entre deux agents</td><td>—</td><td>oui, à prouver</td><td>—</td></tr>
+          <tr><td>Flux entrant</td><td>—</td><td>pas encore pris en charge</td><td>port ouvert sans point d'entrée contrôlé</td></tr>
+          <tr><td>Actions</td><td>méthode + chemin</td><td>action métier à traduire en appel précis, avec un compte de service à droits minimaux</td><td>/* ou /** (tout permettre)</td></tr>
+          <tr><td>Toujours imposé</td><td colspan="2">non-root, lecture seule hors /app/data, aucun privilège, pare-feu</td><td>root, docker.sock, capacités système</td></tr>
+        </tbody>
+      </table>
+    </details>
+  </section>
+</div>
+
+<aside id="colonne">
+  <div class="bracelet" id="bracelet" data-etat="vide" aria-live="polite">
+    <div class="nom vide" id="br-nom">nouvel agent</div>
+    <div class="detail" id="br-detail">image à indiquer</div>
+    <div class="etat" id="br-etat"></div>
+    <div class="clip" aria-hidden="true"></div>
+  </div>
+
+  <div class="panneau">
+    <div id="bilan"></div>
+    <div class="onglets" role="tablist">
+      <button type="button" role="tab" id="o-cmd" aria-selected="true" aria-controls="p-cmd">Déployer</button>
+      <button type="button" role="tab" id="o-yaml" aria-selected="false" aria-controls="p-yaml">Fiche YAML</button>
+    </div>
+    <div id="p-cmd" role="tabpanel" class="cmd">
+      <h4>Votre connexion à la VM</h4>
+      <p>Gardée dans ce navigateur, elle complète les commandes.</p>
+      <div class="champs" style="margin-bottom:14px">
+        <div class="c12"><label for="cle-ssh">Clé SSH sur ce PC</label><input id="cle-ssh" class="mono" placeholder="ex. C:\Users\vous\Desktop\cle_ssh" autocomplete="off"></div>
+        <div class="c12"><label for="vm">Compte et adresse de la VM</label><input id="vm" class="mono" placeholder="ex. azureuser@4.231.105.226" autocomplete="off"></div>
+      </div>
+      <h4>1. Dans PowerShell, sur votre PC</h4>
+      <p>Cliquez d'abord sur « Télécharger la fiche » : elle arrive dans Téléchargements. Cette commande la copie dans votre dossier de la VM<span id="aide-tar">, avec le fichier .tar reçu du fournisseur s'il est dans Téléchargements (la page ne le fabrique pas : c'est son logiciel)</span>.</p>
+      <pre id="cmd-pc"></pre>
+      <h4>2. Sur la VM, connecté en SSH</h4>
+      <p>Une seule commande fait tout, dans l'ordre, et s'arrête au premier problème. Attendu à la fin : « LA CAGE TIENT ».</p>
+      <pre id="cmd-vm"></pre>
+    </div>
+    <div id="p-yaml" role="tabpanel" class="cache">
+      <p style="margin:0 0 8px;color:var(--doux);font-size:13px">Rangée par HAS dans /etc/has/apps/&lt;agent&gt;.yaml. On ne la modifie qu'ici, jamais sur le serveur.</p>
+      <pre id="yaml"></pre>
+    </div>
+    <div class="actions-bas">
+      <button type="button" class="principal" id="telecharger">Télécharger la fiche</button>
+      <button type="button" id="copier">Copier la fiche</button>
+    </div>
+    <div class="discret">
+      <button type="button" id="exemple">Remplir avec l'exemple agent-test</button>
+      <button type="button" id="vider">Tout effacer</button>
+    </div>
+  </div>
+</aside>
+</main>
+
+<script>
+"use strict";
+// ======================================================================= RÈGLES (pures, testables)
+// Reprises de lib/fiche.py et du référentiel validé le 27/11.
+const V = { PERMIS: "permis", DEMANDE: "demande", INTERDIT: "interdit", PASENCORE: "pasencore", ERREUR: "erreur" };
+const LIBELLE = { permis: "Permis", demande: "Sur demande", interdit: "Interdit", pasencore: "Pas encore pris en charge", erreur: "À corriger" };
+const TYPES_FLUX = {
+  "api-cle":   "HTTPS sortant (API)",
+  "base":      "Base de données (TCP)",
+  "agent":     "Vers un autre agent",
+  "entrant":   "Entrant (utilisateurs → agent)",
+  "autre":     "Autre protocole"
+};
+
+function v(niveau, raison) { return { niveau, raison }; }
+const enMo = (s) => { const m = /^([0-9]+)([mg])$/.exec(String(s).trim()); return m ? (+m[1]) * (m[2] === "g" ? 1024 : 1) : null; };
+
+function verifierAgent(a) {
+  const r = {};
+  r.agent = !a.agent ? v(V.ERREUR, "obligatoire")
+    : /^[a-z0-9][a-z0-9-]{0,30}$/.test(a.agent) ? v(V.PERMIS, "")
+    : v(V.ERREUR, "minuscules, chiffres et tirets (31 caractères au plus)");
+  r.version = !a.version ? v(V.ERREUR, "obligatoire")
+    : /^[A-Za-z0-9._-]+$/.test(a.version) ? v(V.PERMIS, "") : v(V.ERREUR, "lettres, chiffres, point, tiret");
+  const img = a.image;
+  if (!img) r.image = v(V.ERREUR, "obligatoire");
+  else if (!/^[a-z0-9][a-z0-9._\/:@-]*$/.test(img)) r.image = v(V.ERREUR, "nom d'image Docker invalide");
+  else if (/:latest$/.test(img) || (!/:[^\/]+$/.test(img) && !/@sha256:/.test(img))) r.image = v(V.INTERDIT, "« latest » ou sans version : l'image peut changer sans prévenir");
+  else if (a.livraison === "fichier") {
+    if (/@sha256:/.test(img)) r.image = v(V.ERREUR, "image livrée en fichier : l'appeler par son nom et sa version (ex. editeur/assistant:1.0), l'empreinte va dans le champ du fichier");
+    else if (/^[0-9a-f]{64}$/.test(String(a.empreinte || "").trim().replace(/^sha256:/, ""))) r.image = v(V.PERMIS, "figée par l'empreinte du fichier, vérifiée au chargement");
+    else r.image = v(V.DEMANDE, "empreinte du fichier .tar à fournir (sinon rien ne garantit le fichier reçu)");
+  }
+  else if (/@sha256:[0-9a-f]{64}$/.test(img)) r.image = v(V.PERMIS, "figée par empreinte");
+  else r.image = v(V.DEMANDE, "numéro de version sans empreinte : en test seulement");
+  if (a.livraison === "fichier" && a.empreinte && !/^(sha256:)?[0-9a-f]{64}$/.test(String(a.empreinte).trim())) r.empreinte = v(V.ERREUR, "64 caractères 0-9 a-f (résultat de sha256sum)");
+  r.commande = !a.commande ? v(V.ERREUR, "obligatoire")
+    : /[()$`"'\\]/.test(a.commande) ? v(V.ERREUR, "pas de parenthèses, guillemets, $, ` ni \\") : v(V.PERMIS, "");
+  const mem = enMo(a.memoire), tmp = enMo(a.tmp);
+  r.memoire = mem === null ? v(V.ERREUR, "comme « 2g » ou « 512m »")
+    : v(V.PERMIS, "");
+  r.cpu = !/^[0-9]+(\.[0-9]+)?$/.test(String(a.cpu).trim()) ? v(V.ERREUR, "comme « 2 » ou « 0.5 »")
+    : (+a.cpu) > 0 ? v(V.PERMIS, "") : v(V.ERREUR, "doit être positif");
+  r.processus = !/^[0-9]+$/.test(String(a.processus).trim()) ? v(V.ERREUR, "un nombre entier")
+    : (+a.processus) > 0 ? v(V.PERMIS, "") : v(V.ERREUR, "doit être positif");
+  r.tmp = tmp === null ? v(V.ERREUR, "comme « 256m »")
+    : v(V.PERMIS, "");
+  return r;
+}
+
+function hoteDe(dest) {
+  const m = /^([a-z][a-z0-9+.-]*):\/\/([^\/:?#]+)(?::([0-9]+))?(\/[^?#]*)?(\?.*)?$/i.exec(String(dest).trim());
+  return m ? { schema: m[1].toLowerCase(), hote: m[2].toLowerCase(), port: m[3] ? +m[3] : null, chemin: m[4] || "", requete: m[5] || "" } : null;
+}
+
+// Verdict d'un flux. `premierLLM` = vrai pour le 1er flux HTTPS + clé d'API (le seul que le kit génère aujourd'hui).
+function verifierFlux(f, premierLLM, nbActions) {
+  const dest = String(f.destination || "").trim();
+  if (f.type === "entrant") return v(V.PASENCORE, "les flux entrants (utilisateurs qui se connectent) ne sont pas encore pris en charge");
+  if (f.type === "autre") return v(V.INTERDIT, "seuls HTTPS, une base de données déclarée et les flux entre agents sont prévus");
+  if (!dest) return v(V.ERREUR, "destination obligatoire");
+  if (/\*/.test(dest) || /^(internet|tout|any|0\.0\.0\.0)/i.test(dest)) return v(V.INTERDIT, "Internet libre ou destination générique (*)");
+  if (f.type === "base") return v(V.DEMANDE, "base de données : étape 2c, à prouver sur la VM — pas encore générable");
+  if (f.type === "agent") return v(V.DEMANDE, "flux entre deux agents : étape 2d, à prouver — pas encore générable");
+  // HTTPS sortant
+  const u = hoteDe(dest);
+  if (!u) return v(V.ERREUR, "adresse attendue comme https://nom-de-domaine");
+  if (u.schema === "http") return v(V.INTERDIT, "HTTP non chiffré");
+  if (u.schema !== "https") return v(V.ERREUR, "adresse en https://");
+  if (/^[0-9.]+$/.test(u.hote) || u.hote.includes(":")) return v(V.INTERDIT, "adresse IP : un nom de domaine précis est exigé");
+  if ((u.chemin && u.chemin !== "/") || u.requete) return v(V.ERREUR, "sans chemin : les chemins se déclarent dans les actions");
+  const port = String(f.port || "").trim();
+  if ((u.port && u.port !== 443) || (port && port !== "443")) return v(V.PASENCORE, "HTTPS sur un autre port que 443 : pas encore pris en charge");
+  if (f.auth !== "cle-api") return v(V.DEMANDE, "HTTPS sans clé : tout le domaine serait ouvert — pas encore générable");
+  if (!/^[a-z][a-z0-9_]{0,30}$/.test(f.nom || "")) return v(V.ERREUR, "nom court : minuscules, chiffres, _ (ex. scaleway)");
+  if (!/^[A-Z][A-Z0-9_]*$/.test(f.variable || "")) return v(V.ERREUR, "variable en MAJUSCULES (ex. SCALEWAY_API_KEY)");
+  if (!premierLLM) return v(V.DEMANDE, "seconde API avec clé : étape 2b, à prouver — pas encore générable");
+  if (nbActions === 0) return v(V.DEMANDE, "aucune action précise déclarée : tous les chemins seraient permis");
+  return v(V.PERMIS, "clé cachée par nono, appels limités aux actions déclarées (prouvé le 27/11)");
+}
+
+function verifierAction(a, fluxConnu) {
+  if (!fluxConnu) return v(V.ERREUR, "choisir le flux concerné");
+  const meth = String(a.methode || "").trim(), chem = String(a.chemin || "").trim();
+  if (!meth && !chem) return a.description ? v(V.DEMANDE, "action métier : à traduire en appel précis (méthode + chemin), avec un compte de service à droits minimaux") : v(V.ERREUR, "décrire l'action");
+  if (!meth || !chem) return v(V.ERREUR, "méthode et chemin vont ensemble");
+  if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(meth)) return v(V.ERREUR, "GET, POST, PUT, PATCH ou DELETE");
+  if (!/^\/[A-Za-z0-9._~*\/-]*$/.test(chem)) return v(V.ERREUR, "chemin commençant par /, sans ? ni espace ; * = un segment, ** = plusieurs");
+  if (chem === "/*" || chem === "/**") return v(V.INTERDIT, "tous les chemins permis : revient à ne rien filtrer");
+  return v(V.PERMIS, "");
+}
+
+// Évalue tout l'état ; renvoie verdicts, bloquants, points de revue SOC et le YAML.
+function evaluer(etat) {
+  const agent = verifierAgent(etat.agent);
+  let llmId = null;
+  for (const f of etat.flux) {
+    if (f.type === "api-cle" && f.auth === "cle-api") { llmId = f.id; break; }
+  }
+  const actionsParFlux = {};
+  for (const a of etat.actions) (actionsParFlux[a.flux] = actionsParFlux[a.flux] || []).push(a);
+  const fluxIds = new Set(etat.flux.map(f => f.id));
+  const vActions = etat.actions.map(a => verifierAction(a, fluxIds.has(a.flux)));
+  const precises = (id) => etat.actions.filter((a, i) => a.flux === id && vActions[i].niveau === V.PERMIS).length;
+  const vFlux = etat.flux.map(f => verifierFlux(f, f.id === llmId, precises(f.id)));
+
+  const bloquants = [], revue = [];
+  const nomChamp = { empreinte: "empreinte du fichier", agent: "nom de l'agent", version: "version", image: "image", commande: "commande", memoire: "limite de mémoire", cpu: "limite de processeurs", processus: "limite de processus", tmp: "limite de /tmp" };
+  for (const [k, r] of Object.entries(agent)) {
+    if (r.niveau === V.ERREUR || r.niveau === V.INTERDIT) bloquants.push(`${nomChamp[k]} : ${r.raison}`);
+    else if (r.niveau === V.DEMANDE) revue.push(`${nomChamp[k]} : ${r.raison}`);
+  }
+  if (etat.flux.length === 0) bloquants.push("aucun flux : déclarer au moins le flux vers le LLM");
+  etat.flux.forEach((f, i) => {
+    const r = vFlux[i], nom = f.nom || f.destination || `flux ${i + 1}`;
+    if (r.niveau === V.PERMIS) return;
+    const generable = f.id === llmId && r.niveau === V.DEMANDE; // LLM sans action : le kit l'accepte
+    if (r.niveau === V.ERREUR || r.niveau === V.INTERDIT || r.niveau === V.PASENCORE || !generable) bloquants.push(`flux « ${nom} » : ${r.raison}`);
+    else revue.push(`flux « ${nom} » : ${r.raison}`);
+  });
+  etat.actions.forEach((a, i) => {
+    const r = vActions[i], nom = a.description || `${a.methode || ""} ${a.chemin || ""}`.trim() || `action ${i + 1}`;
+    if (r.niveau === V.ERREUR || r.niveau === V.INTERDIT) bloquants.push(`action « ${nom} » : ${r.raison}`);
+    else if (r.niveau === V.DEMANDE) revue.push(`action « ${nom} » : ${r.raison}`);
+    else if (a.flux !== llmId) {} // action précise d'un flux non générable : déjà couverte par le flux
+  });
+  if (!llmId && etat.flux.length) bloquants.push("aucun flux HTTPS avec clé d'API : le kit en exige un (le LLM)");
+
+  return { agent, vFlux, vActions, bloquants, revue, yaml: construireYAML(etat, llmId, vActions) };
+}
+
+const q = (s) => '"' + String(s).trim() + '"'; // valeurs déjà contrôlées : jamais de guillemet dedans
+function construireYAML(etat, llmId, vActions) {
+  const a = etat.agent, L = [];
+  L.push(`# Fiche de l'agent ${a.agent || "<agent>"} — produite par la page « Fiche d'agent » de HAS`);
+  L.push(`# À déposer dans /etc/has/apps/${a.agent || "<agent>"}.yaml, puis : sudo has generer ${a.agent || "<agent>"}`);
+  L.push("");
+  L.push(`agent: ${a.agent || ""}`);
+  L.push(`version: ${q(a.version || "")}`);
+  L.push(`image: ${q(a.image || "")}`);
+  L.push(`commande: ${q(a.commande || "")}`);
+  L.push(`permanent: ${a.permanent === "oui" ? "oui" : "non"}`);
+  L.push("");
+  L.push("ressources:");
+  L.push(`  memoire: ${q(a.memoire || "")}`);
+  L.push(`  cpu: ${q(a.cpu || "")}`);
+  L.push(`  processus: ${q(a.processus || "")}`);
+  L.push(`  tmp: ${q(a.tmp || "")}`);
+  L.push("");
+  L.push("flux:");
+  const f = etat.flux.find(x => x.id === llmId);
+  if (f) {
+    const u = hoteDe(f.destination);
+    L.push(`  - nom: ${f.nom || ""}`);
+    L.push(`    vers: ${u ? "https://" + u.hote : (f.destination || "")}`);
+    L.push("    authentification: cle-api");
+    L.push(`    variable: ${f.variable || ""}`);
+    const acts = etat.actions.filter((x, i) => x.flux === llmId && vActions[i].niveau === V.PERMIS);
+    if (acts.length) {
+      L.push("    actions:");
+      for (const x of acts) L.push(`      - ${x.methode} ${x.chemin}` + (x.description ? `    # ${x.description.replace(/[\r\n]/g, " ")}` : ""));
+    }
+  }
+  const autres = etat.flux.filter(x => x.id !== llmId);
+  if (autres.length) {
+    L.push("");
+    L.push("# Flux déclarés mais pas encore générables par le kit (revue SOC, étapes 2b à 2d) :");
+    for (const x of autres) L.push(`#   ${TYPES_FLUX[x.type] || x.type} → ${x.destination || "?"}${x.port ? " port " + x.port : ""}`);
+  }
+  return L.join("\n") + "\n";
+}
+
+// Flux connus : seulement ce qui a été vérifié (le catalogue grandit avec les preuves sur la VM).
+const FLUX_CONNUS = {
+  scaleway: { libelle: "LLM Scaleway (Generative APIs) — prouvé le 27/11",
+              flux: { type: "api-cle", destination: "https://api.scaleway.ai", port: "443", auth: "cle-api", nom: "scaleway", variable: "SCALEWAY_API_KEY" },
+              actions: [{ description: "générer une réponse (chat)", methode: "POST", chemin: "/v1/chat/completions" }] }
+};
+
+// Les commandes pour déployer l'agent (PC puis VM), déjà remplies.
+// Le .tar : un simple nom = copié du PC (Téléchargements) dans ~ ; un chemin (avec /) = déjà sur la VM.
+function commandesDeploiement(a, conn) {
+  conn = conn || {};
+  const nom = a.agent || "<agent>", tar = (a.fichier || "").trim() || nom + ".tar";
+  const emp = String(a.empreinte || "").trim().replace(/^sha256:/, "");
+  const cle = (conn.cle || "").trim() || "<clé SSH>", cible = (conn.vm || "").trim() || "<compte@adresse de la VM>";
+  const tarSurPC = a.livraison === "fichier" && !tar.includes("/");
+  const fichiers = [`"$HOME\\Downloads\\${nom}.yaml"`].concat(tarSurPC ? [`"$HOME\\Downloads\\${tar}"`] : []);
+  const pc = `scp -i "${cle}" ${fichiers.join(" ")} ${cible}:~`;
+  const vm = a.livraison === "fichier"
+    ? `sudo has ajouter ~/${nom}.yaml --image ~/${tar}` + (emp ? ` --empreinte ${emp}` : ` --empreinte <empreinte du fournisseur>`)
+    : `sudo has ajouter ~/${nom}.yaml`;
+  return { pc, vm };
+}
+
+if (typeof module !== "undefined") module.exports = { commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V };
+
+
+// ======================================================================= INTERFACE
+if (typeof document !== "undefined") (function () {
+  const $ = (id) => document.getElementById(id);
+  const CHAMPS = ["agent", "version", "image", "livraison", "fichier", "empreinte", "commande", "permanent", "memoire", "cpu", "processus", "tmp"];
+  const DEFAUTS = { memoire: "2g", cpu: "2", processus: "256", tmp: "256m", permanent: "non", livraison: "fichier" };
+  let compteur = 0;
+  const etat = { agent: {}, flux: [], actions: [] };
+  const touches = new Set();   // un champ vide n'est signalé qu'après y être passé : pas de rouge à l'ouverture
+
+  function echap(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+  const pastille = (r) => r ? `<span class="pastille p-${r.niveau}">${LIBELLE[r.niveau]}</span>` + (r.raison ? `<span class="raison">${echap(r.raison)}</span>` : "") : "";
+  function lireAgent() { for (const c of CHAMPS) etat.agent[c] = $(c).value.trim(); }
+
+  // ---- Matrice de flux
+  function ligneFlux(f) {
+    const tr = document.createElement("tr");
+    tr.dataset.id = f.id;
+    tr.innerHTML = `
+      <td data-libelle="Type"><select data-k="type" aria-label="Type de flux">${Object.entries(TYPES_FLUX).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></td>
+      <td data-libelle="Destination"><input data-k="destination" class="mono" placeholder="ex. https://api.exemple.fr" aria-label="Destination"></td>
+      <td data-libelle="Port"><input data-k="port" placeholder="443" aria-label="Port"></td>
+      <td data-libelle="Authentification"><select data-k="auth" aria-label="Authentification"><option value="cle-api">clé d'API</option><option value="aucune">aucune</option><option value="autre">autre (OAuth, identifiant…)</option></select></td>
+      <td data-libelle="Nom court"><input data-k="nom" class="mono" placeholder="ex. scaleway" aria-label="Nom court"></td>
+      <td data-libelle="Variable de la clé"><input data-k="variable" class="mono" placeholder="ex. SCALEWAY_API_KEY" aria-label="Variable de la clé"></td>
+      <td class="vd" data-libelle="Verdict"></td>
+      <td><button type="button" class="suppr" title="Retirer ce flux" aria-label="Retirer ce flux">×</button></td>`;
+    for (const el of tr.querySelectorAll("[data-k]")) {
+      el.value = f[el.dataset.k] ?? el.value;
+      el.addEventListener("input", () => { f[el.dataset.k] = el.value.trim(); rafraichir(); });
+      el.addEventListener("change", () => { f[el.dataset.k] = el.value.trim(); rafraichir(); });
+    }
+    tr.querySelector(".suppr").addEventListener("click", () => { etat.flux = etat.flux.filter(x => x !== f); tr.remove(); rafraichir(); });
+    $("flux").appendChild(tr);
+  }
+
+  // ---- Matrice d'actions
+  function ligneAction(a) {
+    const tr = document.createElement("tr");
+    tr.dataset.id = a.id;
+    tr.innerHTML = `
+      <td data-libelle="Flux"><select data-k="flux" aria-label="Flux concerné"></select></td>
+      <td data-libelle="Action, en clair"><input data-k="description" placeholder="ex. générer une réponse" aria-label="Action en clair"></td>
+      <td data-libelle="Méthode"><select data-k="methode" aria-label="Méthode"><option value="">—</option><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></td>
+      <td data-libelle="Chemin"><input data-k="chemin" class="mono" placeholder="ex. /v1/chat/completions" aria-label="Chemin"></td>
+      <td class="vd" data-libelle="Verdict"></td>
+      <td><button type="button" class="suppr" title="Retirer cette action" aria-label="Retirer cette action">×</button></td>`;
+    for (const el of tr.querySelectorAll("[data-k]")) {
+      if (el.dataset.k !== "flux") el.value = a[el.dataset.k] ?? "";
+      el.addEventListener("input", () => { a[el.dataset.k] = el.value.trim(); rafraichir(); });
+      el.addEventListener("change", () => { a[el.dataset.k] = el.value.trim(); rafraichir(); });
+    }
+    tr.querySelector(".suppr").addEventListener("click", () => { etat.actions = etat.actions.filter(x => x !== a); tr.remove(); rafraichir(); });
+    $("actions").appendChild(tr);
+  }
+
+  function majChoixFlux() {
+    for (const tr of $("actions").children) {
+      const a = etat.actions.find(x => String(x.id) === tr.dataset.id), sel = tr.querySelector('[data-k="flux"]');
+      const choix = `<option value="">choisir…</option>` + etat.flux.map(f => `<option value="${f.id}">${echap(f.nom || f.destination || "flux " + f.id)}</option>`).join("");
+      if (sel.innerHTML !== choix) sel.innerHTML = choix;
+      sel.value = a.flux === "" ? "" : String(a.flux);
+      if (sel.value !== String(a.flux)) a.flux = "";
+    }
+  }
+
+  // ---- Bracelet : l'identité de l'agent et son état (la bande à droite : gris, rouge ou vert)
+  function majBracelet(r) {
+    const a = etat.agent, nom = a.agent;
+    $("br-nom").textContent = nom || "nouvel agent";
+    $("br-nom").classList.toggle("vide", !nom);
+    $("br-detail").textContent = [a.image || "image à indiquer", a.version ? "version " + a.version : ""].filter(Boolean).join("  ·  ");
+    const b = $("bracelet");
+    if (!nom && !a.image) { b.dataset.etat = "vide"; $("br-etat").textContent = ""; }
+    else if (r.bloquants.length) { b.dataset.etat = "bloque"; $("br-etat").textContent = `${r.bloquants.length} point${r.bloquants.length > 1 ? "s" : ""} à régler avant de déployer`; }
+    else { b.dataset.etat = "pret"; $("br-etat").textContent = r.revue.length ? `Prêt à déployer, après revue SOC (${r.revue.length})` : "Prêt à déployer"; }
+  }
+
+  // ---- Parcours : état de chaque étape
+  function majParcours(r) {
+    const ko = (prefixes) => r.bloquants.some(x => prefixes.some(p => x.startsWith(p)));
+    const agentKo = ko(["nom de l'agent", "version", "image", "commande", "empreinte", "mémoire", "processeurs", "processus", "/tmp", "limite"]);
+    const fluxKo = ko(["flux", "aucun flux"]);
+    const actKo = ko(["action"]);
+    const vide = !etat.agent.agent;
+    $("et-1").dataset.etat = vide ? "" : agentKo ? "ko" : "ok";
+    $("et-2").dataset.etat = fluxKo ? "ko" : etat.flux.length ? "ok" : "";
+    $("et-3").dataset.etat = actKo ? "ko" : etat.actions.length ? "ok" : "";
+    $("et-4").dataset.etat = r.bloquants.length ? "" : "ok";
+  }
+
+  function rafraichir() {
+    lireAgent();
+    majChoixFlux();
+    const actionsTypees = etat.actions.map(a => ({ ...a, flux: a.flux === "" ? "" : +a.flux }));
+    const r = evaluer({ agent: etat.agent, flux: etat.flux, actions: actionsTypees });
+    for (const c of CHAMPS) {
+      const el = $("v-" + c); if (!el) continue;
+      if (!r.agent[c] || (!etat.agent[c] && !touches.has(c))) { el.innerHTML = ""; continue; }
+      el.innerHTML = (r.agent[c].niveau === V.PERMIS && !r.agent[c].raison) ? "" : pastille(r.agent[c]);
+    }
+    [...$("flux").children].forEach((tr, i) => tr.querySelector(".vd").innerHTML = pastille(r.vFlux[i]));
+    [...$("actions").children].forEach((tr, i) => tr.querySelector(".vd").innerHTML = pastille(r.vActions[i]));
+
+    let h = "";
+    if (r.bloquants.length) h += `<p class="liste-titre ko">À régler avant de déployer</p><ul class="liste ko">${r.bloquants.map(x => `<li>${echap(x)}</li>`).join("")}</ul>`;
+    if (r.revue.length) h += `<p class="liste-titre revue">À valider par le SOC</p><ul class="liste revue">${r.revue.map(x => `<li>${echap(x)}</li>`).join("")}</ul>`;
+    if (!h) h = `<p class="liste-titre" style="color:var(--permis)">Tout est conforme au référentiel.</p>`;
+    $("bilan").innerHTML = h;
+
+    const fichier = etat.agent.livraison === "fichier";
+    $("bloc-empreinte").classList.toggle("cache", !fichier);
+    $("bloc-tar").classList.toggle("cache", !fichier);
+    $("aide-tar").classList.toggle("cache", !fichier);
+    const c = commandesDeploiement(etat.agent, { cle: $("cle-ssh").value, vm: $("vm").value });
+    $("cmd-pc").textContent = c.pc;
+    $("cmd-vm").textContent = r.bloquants.length ? "La commande apparaîtra quand les points à régler seront corrigés." : c.vm;
+    $("yaml").textContent = r.yaml;
+    $("telecharger").disabled = r.bloquants.length > 0;
+    $("telecharger").title = r.bloquants.length ? "Réglez d'abord les points listés au-dessus" : "";
+    majBracelet(r);
+    majParcours(r);
+  }
+
+  function ajouterFlux(f) { f = Object.assign({ id: ++compteur, type: "api-cle", destination: "", port: "443", auth: "cle-api", nom: "", variable: "" }, f || {}); etat.flux.push(f); ligneFlux(f); return f; }
+  function ajouterAction(a) { a = Object.assign({ id: ++compteur, flux: etat.flux.length ? etat.flux[0].id : "", description: "", methode: "", chemin: "" }, a || {}); etat.actions.push(a); ligneAction(a); return a; }
+  function ajouterConnu(cle) {
+    const c = FLUX_CONNUS[cle]; if (!c) return;
+    const f = ajouterFlux(Object.assign({}, c.flux));
+    for (const a of c.actions) ajouterAction(Object.assign({ flux: f.id }, a));
+  }
+  function vider() {
+    touches.clear();
+    etat.flux = []; etat.actions = []; $("flux").innerHTML = ""; $("actions").innerHTML = "";
+    for (const c of CHAMPS) $(c).value = DEFAUTS[c] || "";
+  }
+
+  // ---- Onglets
+  function onglet(qui) {
+    for (const [o, p] of [["o-cmd", "p-cmd"], ["o-yaml", "p-yaml"]]) {
+      const actif = o === qui;
+      $(o).setAttribute("aria-selected", String(actif));
+      $(p).classList.toggle("cache", !actif);
+    }
+  }
+  $("o-cmd").addEventListener("click", () => onglet("o-cmd"));
+  $("o-yaml").addEventListener("click", () => onglet("o-yaml"));
+
+  // ---- Encadré « Avant de commencer » (on se souvient qu'il a été lu, si le navigateur le permet)
+  try { if (localStorage.getItem("has-avant-lu") === "1") $("avant").classList.add("cache"); } catch (e) {}
+  $("fermer-avant").addEventListener("click", () => { $("avant").classList.add("cache"); try { localStorage.setItem("has-avant-lu", "1"); } catch (e) {} });
+
+  // ---- Connexion à la VM (gardée dans ce navigateur si possible)
+  for (const id of ["cle-ssh", "vm"]) {
+    try { $(id).value = localStorage.getItem("has-" + id) || ""; } catch (e) {}
+    $(id).addEventListener("input", () => { try { localStorage.setItem("has-" + id, $(id).value.trim()); } catch (e) {} rafraichir(); });
+  }
+
+  // ---- Boutons
+  for (const [k, c] of Object.entries(FLUX_CONNUS)) $("flux-connu").insertAdjacentHTML("beforeend", `<option value="${k}">${echap(c.libelle)}</option>`);
+  $("flux-connu").addEventListener("change", (e) => { ajouterConnu(e.target.value); e.target.value = ""; rafraichir(); });
+  $("ajout-flux").addEventListener("click", () => { ajouterFlux(); rafraichir(); });
+  $("ajout-action").addEventListener("click", () => { ajouterAction(); rafraichir(); });
+  for (const c of CHAMPS) {
+    $(c).addEventListener("input", rafraichir); $(c).addEventListener("change", rafraichir);
+    $(c).addEventListener("blur", () => { touches.add(c); rafraichir(); });
+  }
+  $("vider").addEventListener("click", () => { vider(); ajouterConnu("scaleway"); rafraichir(); });
+  $("exemple").addEventListener("click", () => {
+    vider();
+    $("agent").value = "agent-test"; $("version").value = "0.1"; $("image").value = "python:3.12-slim";
+    $("commande").value = "echo agent-test : cage de demonstration, rien a faire tourner";
+    $("livraison").value = "registre";
+    ajouterConnu("scaleway");
+    rafraichir();
+  });
+  $("copier").addEventListener("click", () => {
+    const t = $("yaml").textContent, b = $("copier");
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
+      () => { b.textContent = "Fiche copiée"; setTimeout(() => b.textContent = "Copier la fiche", 1600); },
+      () => { onglet("o-yaml"); const r = document.createRange(); r.selectNodeContents($("yaml")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
+  });
+  $("telecharger").addEventListener("click", () => {
+    const nom = (etat.agent.agent || "agent") + ".yaml";
+    const url = URL.createObjectURL(new Blob([$("yaml").textContent], { type: "text/yaml;charset=utf-8" }));
+    const lien = Object.assign(document.createElement("a"), { href: url, download: nom });
+    document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  ajouterConnu("scaleway");
+  rafraichir();
+})();
+</script>
+</body>
+</html>
