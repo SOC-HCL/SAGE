@@ -23,8 +23,8 @@ INSTALLER LA VM
 GÉRER LES APPLIS
   has ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
                                  tout en une commande : image, fiche, generer, clé, deployer, controler
-  has nouvelle-appli <nom>       créer la description d'une appli (/etc/has/apps/<nom>.env)
-  has generer <appli>            générer la description depuis la fiche de l'agent (<appli>.yaml)
+  has nouvelle-appli <nom>       sans fiche : créer un fichier de réglages vide à remplir (/etc/has/apps/<nom>.env)
+  has generer <appli>            fabriquer le fichier de réglages <appli>.env à partir de la fiche <appli>.yaml
   has cle <appli>                déposer ou changer la clé d'API de l'agent (saisie masquée)
   has deployer [appli…]          construire, pare-feu, lancer (étapes 30, 40, 50) — sans nom : toutes
   has lancer <appli>             lancer une fois un agent « à la demande » dans sa cage, et voir ce qu'il affiche
@@ -47,7 +47,7 @@ L'AGENT INFILTRÉ (conteneur jumeau : mêmes règles que l'appli, sans la touche
 
   has aide [action]              cette aide, ou le détail d'une action (ex. : sudo has aide retirer)
 
-RÉGLAGES : $ETC_DIR/has.conf (la VM) et $APPS_DIR/<appli>.env (une appli)
+RÉGLAGES : $ETC_DIR/has.conf (la VM) et $APPS_DIR/<appli>.yaml (la fiche d'un agent : la seule à modifier ; le .env en est fabriqué)
 Le kit ($RACINE) ne se modifie jamais : il est remplacé en bloc à chaque mise à jour.
 EOF
 }

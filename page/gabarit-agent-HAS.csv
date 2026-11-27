@@ -1,0 +1,21 @@
+﻿# Gabarit de fiche d'agent — Hospital Agent Sandbox (HAS). Une ligne par information ; ne pas changer la 1re colonne.
+# À renvoyer au SOC avec l'image de l'agent (fichier .tar) et, par un autre canal, l'empreinte SHA-256 du fichier.
+partie;champ;valeur;aide
+agent;nom;;minuscules, chiffres et tirets (ex. assistant-cr)
+agent;version;;ex. 1.0
+agent;image;;nom et version de l'image Docker, tels qu'ils ressortent du .tar (ex. editeur/assistant:1.0)
+agent;livraison;fichier;fichier (.tar) ou registre
+agent;fichier;;nom du fichier .tar livré (ex. assistant-cr.tar)
+agent;empreinte;;empreinte SHA-256 du fichier .tar (64 caractères, résultat de sha256sum)
+agent;commande;;commande qui lance l'agent (la ligne CMD du Dockerfile, ex. python3 /app/main.py)
+agent;permanent;non;oui (tourne en continu) ou non (lancé à la demande)
+agent;memoire;2g;mémoire maximale (ex. 2g, 512m)
+agent;cpu;2;processeurs au plus (ex. 2, 0.5)
+agent;processus;256;processus au plus
+agent;tmp;256m;taille maximale de /tmp
+partie;type;destination;port;authentification;nom court;variable de la clé
+flux;api-cle;https://api.scaleway.ai;443;cle-api;scaleway;SCALEWAY_API_KEY
+# types de flux : api-cle (HTTPS sortant), base (base de données), agent (vers un autre agent), entrant, autre ; authentification : cle-api, aucune, autre
+partie;nom court du flux;action en clair;méthode;chemin
+action;scaleway;générer une réponse;POST;/v1/chat/completions
+# méthode : GET, POST, PUT, PATCH ou DELETE ; chemin commençant par / (ex. /v1/chat/completions)

@@ -13,143 +13,189 @@
   « prête » est acceptée par le kit.
 -->
 <style>
+  /* Hospital Agent Sandbox — page de la fiche d'admission.
+     Repères : bandeau marine (l'identité HAS), fond gris-bleu pour faire ressortir les blocs blancs,
+     bleu d'action pour tout ce qui se clique, couleurs des verdicts réservées aux verdicts. */
   :root{
-    --papier:#f3f6f7; --blanc:#ffffff; --encre:#14222e; --doux:#566676; --trait:#d6dee4; --trait-fort:#b9c6d0;
-    --ardoise:#24527a; --ardoise-clair:#e7eef5;
-    --permis:#1e7a46; --permis-f:#e5f3ea; --demande:#9a5d00; --demande-f:#fbf0dc;
-    --interdit:#b3261e; --interdit-f:#fbe9e7; --pasencore:#5e6b78; --pasencore-f:#eceff2;
+    --marine:#0f2a43; --marine-2:#1a3d5e; --fond:#e6ecf1; --blanc:#ffffff; --surface:#f6f8fa;
+    --encre:#13212d; --doux:#55657a; --trait:#d3dce4; --trait-fort:#a9b8c6;
+    --action:#1d5fb8; --action-fonce:#174d96; --action-clair:#e7f0fb;
+    --permis:#1b7a43; --permis-f:#e2f3e8; --demande:#995c00; --demande-f:#fcefd6;
+    --interdit:#b42318; --interdit-f:#fde8e6; --pasencore:#5b6878; --pasencore-f:#eaeef2;
     --titre: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
     --texte: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
     --mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
   }
   *{box-sizing:border-box}
   html{scroll-behavior:smooth}
-  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
-  body{margin:0;overflow-x:hidden;background:var(--papier);color:var(--encre);font:15px/1.55 var(--texte)}
-  a{color:var(--ardoise)}
-  :focus-visible{outline:3px solid #7fa6cc;outline-offset:2px}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+  body{margin:0;overflow-x:hidden;background:var(--fond);color:var(--encre);font:15px/1.55 var(--texte)}
+  :focus-visible{outline:3px solid #8db8ec;outline-offset:2px}
+  code{font-family:var(--mono);font-size:.9em;background:#eef2f6;padding:1px 5px;border-radius:4px}
+  .cache{display:none!important}
 
-  /* ---------- En-tête et parcours (le mini tutoriel) ---------- */
-  .entete{background:var(--blanc);border-bottom:1px solid var(--trait)}
+  /* ---------- Bandeau : identité + parcours (le mini tutoriel) ---------- */
+  .entete{background:var(--marine);color:#fff}
   .entete-in{max-width:1440px;margin:0 auto;padding:22px 32px 0}
-  .marque{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
-  .marque h1{font:600 26px/1.15 var(--titre);letter-spacing:.01em;margin:0}
-  .marque p{margin:0;color:var(--doux);font-size:14px}
-  .parcours{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);counter-reset:etape}
-  .parcours li{counter-increment:etape}
-  .parcours a{display:block;text-decoration:none;color:inherit;padding:12px 16px 14px 0;border-bottom:3px solid transparent}
-  .parcours a:hover{border-bottom-color:var(--trait-fort)}
-  .parcours .n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--trait-fort);font:600 13px var(--titre);margin-right:8px;color:var(--doux)}
+  .marque{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .sigle{font:700 15px var(--titre);letter-spacing:.08em;background:#fff;color:var(--marine);padding:5px 9px;border-radius:6px}
+  .marque h1{font:600 27px/1.15 var(--titre);margin:0;letter-spacing:.01em}
+  .marque p{margin:0;color:#b8c8d8;font-size:14px}
+  .parcours{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:0;counter-reset:etape}
+  .parcours li{counter-increment:etape;position:relative}
+  .parcours a{display:block;text-decoration:none;color:#fff;padding:14px 18px 16px 0;border-bottom:4px solid transparent}
+  .parcours a:hover{border-bottom-color:#4e7192}
+  .parcours .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid #6d8aa6;font:700 14px var(--titre);margin-right:10px;color:#c9d6e2;vertical-align:-6px}
   .parcours .n::before{content:counter(etape)}
-  .parcours b{font:600 15px var(--titre);letter-spacing:.01em}
-  .parcours span.dit{display:block;color:var(--doux);font-size:13px;margin:4px 0 0 32px;max-width:32ch}
-  .parcours li[data-etat="ok"] .n{background:var(--permis);border-color:var(--permis);color:#fff}
+  .parcours b{font:600 16px var(--titre);letter-spacing:.01em}
+  .parcours span.dit{display:block;color:#a9bccd;font-size:13px;margin:6px 0 0 38px;max-width:30ch}
+  .parcours li[data-etat="ok"] .n{background:#2fa463;border-color:#2fa463;color:#fff}
   .parcours li[data-etat="ok"] .n::before{content:"✓"}
-  .parcours li[data-etat="ko"] .n{border-color:var(--interdit);color:var(--interdit)}
+  .parcours li[data-etat="ko"] .n{border-color:#ff8a80;color:#ff8a80}
+  .parcours li[data-etat="ok"] a{border-bottom-color:#2fa463}
   @media (max-width:900px){.parcours{grid-template-columns:1fr 1fr}.parcours span.dit{display:none}}
 
-  .avant{max-width:1440px;margin:16px auto 0;padding:0 32px}
-  .avant div{background:var(--ardoise-clair);border-left:4px solid var(--ardoise);padding:12px 16px;display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
-  .avant p{margin:0;font-size:14px;max-width:110ch}
-  .avant button{flex:none}
+  /* ---------- Les trois points d'entrée ---------- */
+  .entrees{max-width:1440px;margin:-1px auto 0;padding:18px 32px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .entree{display:flex;gap:14px;align-items:center;text-align:left;background:var(--blanc);border:1px solid var(--trait);border-radius:12px;padding:14px 16px;cursor:pointer;font:inherit;color:inherit;box-shadow:0 1px 0 rgba(15,42,67,.06)}
+  .entree:hover{border-color:var(--action);background:var(--action-clair)}
+  .entree svg{flex:none;width:40px;height:40px;padding:8px;border-radius:10px;background:var(--action-clair);color:var(--action)}
+  .entree:hover svg{background:var(--action);color:#fff}
+  .entree b{display:block;font:600 15.5px var(--titre)}
+  .entree small{display:block;color:var(--doux);font-size:13px;margin-top:2px}
+  #message-import{max-width:1440px;margin:10px auto 0;padding:0 32px;font-size:14px;font-weight:600}
+  #message-import:empty{display:none}
+  #message-import.ok{color:var(--permis)} #message-import.ko{color:var(--interdit)}
+  @media (max-width:900px){.entrees{grid-template-columns:1fr}}
 
   /* ---------- Mise en page ---------- */
-  .page{max-width:1440px;margin:0 auto;padding:20px 32px 48px;display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:28px;align-items:start}
+  .page{max-width:1440px;margin:0 auto;padding:20px 32px 56px;display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:24px;align-items:start}
   @media (max-width:1150px){.page{grid-template-columns:minmax(0,1fr)}aside{position:static}}
-  @media (max-width:760px){.page,.entete-in,.avant{padding-left:14px;padding-right:14px}.bloc{padding:18px 16px}.avant div{flex-direction:column}td.vd{min-width:0}}
+  @media (max-width:760px){.page,.entete-in,.entrees,#message-import{padding-left:14px;padding-right:14px}.bloc{padding:18px 16px}td.vd{min-width:0}}
 
-  .bloc{background:var(--blanc);border:1px solid var(--trait);border-radius:10px;padding:22px 24px 24px;margin-bottom:20px;scroll-margin-top:16px}
-  .bloc > h2{font:600 20px/1.2 var(--titre);margin:0 0 4px;display:flex;align-items:center;gap:10px}
-  .bloc > h2 .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ardoise);color:#fff;font-size:15px}
-  .bloc > p.dit{color:var(--doux);margin:0 0 18px;max-width:80ch;font-size:14px}
-  h3{font:600 16px var(--titre);margin:22px 0 4px}
-  h3 + p.dit{color:var(--doux);margin:0 0 12px;max-width:80ch;font-size:13.5px}
+  .bloc{background:var(--blanc);border-radius:12px;padding:22px 26px 24px;margin-bottom:18px;scroll-margin-top:16px;border-top:5px solid var(--marine);box-shadow:0 1px 0 rgba(15,42,67,.06)}
+  .bloc > h2{font:600 21px/1.2 var(--titre);margin:0 0 4px;display:flex;align-items:center;gap:12px}
+  .bloc > h2 .n{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:9px;background:var(--marine);color:#fff;font-size:16px}
+  .bloc > p.dit{color:var(--doux);margin:0 0 18px;max-width:78ch;font-size:14px}
+  h3{font:600 16px var(--titre);margin:24px 0 4px;padding-top:18px;border-top:1px dashed var(--trait)}
+  h3 + p.dit{color:var(--doux);margin:0 0 12px;max-width:78ch;font-size:13.5px}
 
-  .champs{display:grid;grid-template-columns:repeat(12,1fr);gap:14px 16px}
+  /* Le paquet du fournisseur : des tuiles, pas un bloc de texte */
+  .bloc-paquet{border-top-color:var(--action)}
+  .tuiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:6px}
+  .tuile{background:var(--surface);border:1px solid var(--trait);border-radius:10px;padding:12px 14px}
+  .tuile b{display:block;font:600 15px var(--titre);margin-bottom:4px}
+  .tuile span{display:block;color:var(--doux);font-size:13px;line-height:1.45}
+  .tuile code{background:#e3e9ef}
+  @media (max-width:900px){.tuiles{grid-template-columns:1fr}}
+  .imposes{margin-top:16px;border-radius:10px;background:#f2f5f8;border:1px solid var(--trait)}
+  .imposes summary{cursor:pointer;padding:11px 14px;font:600 15px var(--titre);list-style:none;display:flex;justify-content:space-between}
+  .imposes summary::after{content:"Afficher";font:600 13px var(--texte);color:var(--action)}
+  .imposes[open] summary::after{content:"Masquer"}
+  .imposes ul{margin:0;padding:0 16px 14px 34px;font-size:13.5px;columns:2;column-gap:28px}
+  .imposes li{margin:0 0 6px;break-inside:avoid}
+  @media (max-width:900px){.imposes ul{columns:1}}
+  .verdicts-legende{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;font-size:13px;color:var(--doux)}
+
+  .champs{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
   .c3{grid-column:span 3}.c4{grid-column:span 4}.c6{grid-column:span 6}.c8{grid-column:span 8}.c12{grid-column:span 12}
   @media (max-width:760px){.c3,.c4,.c6,.c8{grid-column:span 12}}
-  label{display:block;font-weight:600;font-size:13px;margin-bottom:4px}
+  label{display:block;font-weight:600;font-size:13.5px;margin-bottom:5px}
   label small{font-weight:400;color:var(--doux)}
-  input,select{width:100%;padding:8px 10px;border:1px solid var(--trait-fort);border-radius:6px;font:inherit;font-size:14.5px;background:#fff;color:var(--encre)}
-  input::placeholder{color:#93a1ad}
+  input,select{width:100%;padding:9px 11px;border:1px solid var(--trait-fort);border-radius:8px;font:inherit;font-size:14.5px;background:var(--surface);color:var(--encre)}
+  input:focus,select:focus{background:#fff;border-color:var(--action)}
+  input::placeholder{color:#97a5b2}
   input.mono{font-family:var(--mono);font-size:13.5px}
-  .verdict-champ{min-height:0;margin-top:5px;font-size:12.5px;color:var(--doux)}
+  .verdict-champ{margin-top:6px;font-size:12.5px;color:var(--doux)}
 
   /* ---------- Matrices ---------- */
   table{width:100%;border-collapse:collapse;font-size:14px}
-  th{text-align:left;font-weight:600;font-size:12.5px;color:var(--doux);padding:0 8px 8px 0;border-bottom:1px solid var(--trait)}
+  th{text-align:left;font-weight:600;font-size:12.5px;color:var(--doux);padding:0 8px 8px 0;border-bottom:2px solid var(--trait)}
   td{padding:10px 8px 10px 0;border-bottom:1px solid #edf1f4;vertical-align:top}
-  td input,td select{font-size:13.5px;padding:7px 8px}
+  td input,td select{font-size:13.5px;padding:8px 9px}
   td.vd{min-width:190px}
-  .suppr{border:none;background:none;color:var(--doux);font-size:18px;line-height:1;padding:6px 8px;border-radius:6px;cursor:pointer}
+  .suppr{border:none;background:none;color:var(--doux);font-size:20px;line-height:1;padding:6px 9px;border-radius:8px;cursor:pointer}
   .suppr:hover{background:var(--interdit-f);color:var(--interdit)}
   @media (max-width:760px){
     thead{display:none}
     table,tbody,tr,td{display:block;width:100%}
-    tr{border:1px solid var(--trait);border-radius:8px;padding:8px 12px;margin-bottom:10px}
+    tr{border:1px solid var(--trait);border-radius:10px;padding:8px 12px;margin-bottom:10px}
     td{border:none;padding:6px 0}
     td[data-libelle]::before{content:attr(data-libelle);display:block;font-weight:600;font-size:12.5px;margin-bottom:3px}
   }
-  .ajouts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .ajouts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  /* Matrices en lignes-fiches : chaque flux / action est une carte, libellés au-dessus des champs,
+     verdict sur toute la largeur en dessous (assez de place pour lire les adresses). */
+  .matrice thead{display:none}
+  .matrice, .matrice tbody{display:block}
+  .matrice tr{display:grid;gap:10px 12px;align-items:end;background:var(--surface);border:1px solid var(--trait);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+  .matrice td{display:block;border:none;padding:0}
+  .matrice td[data-libelle]::before{content:attr(data-libelle);display:block;font-weight:600;font-size:12.5px;color:var(--doux);margin-bottom:4px}
+  .matrice td.vd{grid-column:1/-2;min-width:0;padding-top:2px}
+  .matrice td.vd::before{display:none!important}
+  .matrice td.vd .raison{display:inline;margin-left:8px;max-width:none}
+  .matrice td:last-child{grid-row:1;grid-column:-2/-1;align-self:start;justify-self:end}
+  .matrice input,.matrice select{background:#fff}
+  #flux tr{grid-template-columns:1.3fr 2.2fr .7fr 1.2fr 1.1fr 1.6fr 36px}
+  #actions tr{grid-template-columns:1.2fr 2.2fr .9fr 2.2fr 36px}
+  @media (max-width:900px){#flux tr,#actions tr{grid-template-columns:1fr 1fr}.matrice td.vd{grid-column:1/-1}.matrice td:last-child{grid-row:auto;grid-column:1/-1}}
 
-  .pastille{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:600}
+  .pastille{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:700}
   .p-permis{color:var(--permis);background:var(--permis-f)}
   .p-demande{color:var(--demande);background:var(--demande-f)}
   .p-interdit,.p-erreur{color:var(--interdit);background:var(--interdit-f)}
   .p-pasencore{color:var(--pasencore);background:var(--pasencore-f)}
   .raison{display:block;color:var(--doux);font-size:12.5px;margin-top:4px;max-width:34ch}
 
-  button{font:inherit;font-size:14px;border:1px solid var(--trait-fort);background:#fff;color:var(--encre);padding:8px 14px;border-radius:6px;cursor:pointer}
-  button:hover{background:#eef2f5}
-  button.principal{background:var(--ardoise);border-color:var(--ardoise);color:#fff;font-weight:600}
-  button.principal:hover{background:#1b4062}
-  button:disabled{opacity:.45;cursor:not-allowed}
-  select.bouton{width:auto;padding:8px 12px}
+  /* ---------- Boutons ---------- */
+  button{font:inherit;font-size:14px;font-weight:600;border:1.5px solid var(--action);background:#fff;color:var(--action);padding:9px 16px;border-radius:8px;cursor:pointer}
+  button:hover{background:var(--action-clair)}
+  button.principal{background:var(--action);border-color:var(--action);color:#fff;padding:11px 20px;font-size:15px}
+  button.principal:hover{background:var(--action-fonce)}
+  button:disabled{background:#c7d2dd;border-color:#c7d2dd;color:#fff;cursor:not-allowed}
+  button.discret{border-color:transparent;color:var(--doux);font-weight:500}
+  button.discret:hover{background:#eef2f6;color:var(--encre)}
+  select.bouton{width:auto;padding:9px 12px;border:1.5px solid var(--action);color:var(--action);font-weight:600;background:#fff}
 
   /* ---------- Colonne de droite : le bracelet ---------- */
   aside{position:sticky;top:16px}
-  .bracelet{position:relative;background:var(--blanc);border:1px solid var(--trait);border-radius:44px;padding:16px 30px 16px 30px;margin-bottom:16px;overflow:hidden}
-  .bracelet .clip{position:absolute;right:0;top:0;bottom:0;width:14px;background:var(--pasencore)}
+  .bracelet{position:relative;background:var(--blanc);border-radius:46px;padding:18px 34px;margin-bottom:16px;overflow:hidden;box-shadow:0 1px 0 rgba(15,42,67,.08);border:1px solid var(--trait)}
+  .bracelet .clip{position:absolute;right:0;top:0;bottom:0;width:16px;background:var(--pasencore)}
+  .bracelet[data-etat="pret"]{background:var(--permis-f);border-color:#b9dfc8}
   .bracelet[data-etat="pret"] .clip{background:var(--permis)}
+  .bracelet[data-etat="bloque"]{background:#fff7f6;border-color:#f3c9c4}
   .bracelet[data-etat="bloque"] .clip{background:var(--interdit)}
-  .bracelet .nom{font:600 26px/1.1 var(--titre);letter-spacing:.02em;word-break:break-all}
+  .bracelet .nom{font:600 27px/1.1 var(--titre);letter-spacing:.02em;word-break:break-all}
   .bracelet .nom.vide{color:#a4b1bc}
-  .bracelet .detail{font:13px/1.4 var(--mono);color:var(--doux);margin-top:3px;word-break:break-all}
-  .bracelet .etat{margin-top:8px;font-weight:600;font-size:14px}
+  .bracelet .detail{font:13px/1.4 var(--mono);color:var(--doux);margin-top:4px;word-break:break-all}
+  .bracelet .etat{margin-top:8px;font-weight:700;font-size:14.5px}
   .bracelet[data-etat="pret"] .etat{color:var(--permis)}
   .bracelet[data-etat="bloque"] .etat{color:var(--interdit)}
 
-  .panneau{background:var(--blanc);border:1px solid var(--trait);border-radius:10px;padding:18px 20px}
-  .liste{margin:0 0 6px;padding-left:18px;font-size:13.5px}
+  .panneau{background:var(--blanc);border-radius:12px;padding:18px 20px;box-shadow:0 1px 0 rgba(15,42,67,.06);border-top:5px solid var(--marine)}
+  .liste{margin:0 0 8px;padding-left:18px;font-size:13.5px}
   .liste li{margin:3px 0}
   .liste.ko li::marker{color:var(--interdit)}
   .liste.revue li::marker{color:var(--demande)}
-  .liste-titre{font-weight:600;font-size:13.5px;margin:0 0 4px}
+  .liste-titre{font-weight:700;font-size:13.5px;margin:0 0 4px}
   .liste-titre.ko{color:var(--interdit)}.liste-titre.revue{color:var(--demande)}
 
-  .onglets{display:flex;gap:4px;border-bottom:1px solid var(--trait);margin:16px 0 12px}
-  .onglets button{border:none;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 12px;font-weight:600;color:var(--doux)}
-  .onglets button[aria-selected="true"]{color:var(--encre);border-bottom-color:var(--ardoise)}
-  pre{background:#13202b;color:#e3ebf2;padding:14px 16px;border-radius:8px;font:12.5px/1.5 var(--mono);overflow:auto;margin:0;white-space:pre-wrap;word-break:break-word}
+  .onglets{display:flex;gap:4px;border-bottom:2px solid var(--trait);margin:16px 0 14px}
+  .onglets button{border:none;border-bottom:3px solid transparent;margin-bottom:-2px;border-radius:0;background:none;padding:9px 14px;color:var(--doux)}
+  .onglets button:hover{background:none;color:var(--encre)}
+  .onglets button[aria-selected="true"]{color:var(--encre);border-bottom-color:var(--action)}
+  pre{background:var(--marine);color:#e6eef6;padding:14px 16px;border-radius:10px;font:12.5px/1.55 var(--mono);overflow:auto;margin:0;white-space:pre-wrap;word-break:break-word}
   #yaml{max-height:42vh}
-  .cmd h4{font:600 14px var(--titre);margin:2px 0 4px}
+  .cmd h4{font:600 15px var(--titre);margin:4px 0 4px}
   .cmd p{margin:0 0 8px;color:var(--doux);font-size:13px}
   .cmd pre{margin-bottom:14px}
-  .actions-bas{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-  .discret{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:12px;border-top:1px solid var(--trait)}
-  .discret button{font-size:13px;padding:6px 10px}
+  .connexion{background:var(--surface);border:1px solid var(--trait);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+  .actions-bas{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+  .discret-zone{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--trait)}
 
-  details.ref{margin-top:4px}
-  details.ref summary{cursor:pointer;font-weight:600}
-  .ref table{margin-top:10px;font-size:13px}
-  .ref td,.ref th{padding:7px 10px 7px 0}
-  .cache{display:none!important}
-  .deux{display:grid;grid-template-columns:1fr 1fr;gap:28px}
-  @media (max-width:900px){.deux{grid-template-columns:1fr}}
-  .paquet{margin:0;padding-left:20px;font-size:14px}
-  .paquet li{margin:6px 0;max-width:62ch}
-  code{font-family:var(--mono);font-size:.92em;background:#eef2f5;padding:1px 4px;border-radius:4px}
-  .bloc .deux h3{margin-top:4px}
+  details.ref summary{cursor:pointer;font:600 16px var(--titre)}
+  .ref table{margin-top:12px;font-size:13px}
+  .ref td,.ref th{padding:8px 10px 8px 0}
 </style>
 </head>
 <body>
@@ -157,55 +203,60 @@
 <header class="entete">
   <div class="entete-in">
     <div class="marque">
+      <span class="sigle">HAS</span>
       <h1>Fiche d'admission d'un agent</h1>
-      <p>Hospital Agent Sandbox (HAS) — rien de ce que vous saisissez ne quitte ce navigateur.</p>
+      <p>Hospital Agent Sandbox — rien de ce que vous saisissez ne quitte ce navigateur.</p>
     </div>
     <ol class="parcours" aria-label="Les quatre étapes">
-      <li id="et-1"><a href="#bloc-agent"><span class="n" aria-hidden="true"></span><b>Décrire l'agent</b><span class="dit">Son nom, l'image Docker livrée par le fournisseur, la commande qui le lance.</span></a></li>
-      <li id="et-2"><a href="#bloc-flux"><span class="n" aria-hidden="true"></span><b>Déclarer ses flux</b><span class="dit">Vers qui il parle. Le flux vers le LLM est déjà rempli.</span></a></li>
-      <li id="et-3"><a href="#bloc-actions"><span class="n" aria-hidden="true"></span><b>Déclarer ses actions</b><span class="dit">Chaque appel permis, écrit méthode + chemin.</span></a></li>
-      <li id="et-4"><a href="#colonne"><span class="n" aria-hidden="true"></span><b>Déployer</b><span class="dit">Télécharger la fiche, la copier sur la VM avec l'image, lancer la commande affichée.</span></a></li>
+      <li id="et-1"><a href="#bloc-agent"><span class="n" aria-hidden="true"></span><b>Décrire l'agent</b><span class="dit">Son nom, son image Docker, la commande qui le lance.</span></a></li>
+      <li id="et-2"><a href="#bloc-flux"><span class="n" aria-hidden="true"></span><b>Déclarer ses flux</b><span class="dit">Vers qui il parle. Le LLM est déjà rempli.</span></a></li>
+      <li id="et-3"><a href="#bloc-actions"><span class="n" aria-hidden="true"></span><b>Déclarer ses actions</b><span class="dit">Chaque appel permis : méthode + chemin.</span></a></li>
+      <li id="et-4"><a href="#colonne"><span class="n" aria-hidden="true"></span><b>Déployer</b><span class="dit">Télécharger la fiche, la copier sur la VM, lancer la commande.</span></a></li>
     </ol>
   </div>
 </header>
 
-<div class="avant" id="avant">
-  <div>
-    <p><strong>Avant de commencer, ayez sous la main le paquet du fournisseur</strong> (détaillé juste en dessous) : le fichier .tar de l'image et son empreinte, la commande qui lance l'agent, et la liste de ses flux et de ses appels. Chaque ligne reçoit un verdict au fil de la saisie : <span class="pastille p-permis">Permis</span> <span class="pastille p-demande">Sur demande</span> (validé par le SOC) <span class="pastille p-interdit">Interdit</span> <span class="pastille p-pasencore">Pas encore pris en charge</span>.</p>
-    <button type="button" id="fermer-avant">Compris</button>
-  </div>
+<div class="entrees">
+  <button type="button" class="entree" id="b-gabarit">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+    <span><b>Gabarit CSV pour le fournisseur</b><small>À envoyer : il le remplit dans Excel et vous le renvoie.</small></span>
+  </button>
+  <button type="button" class="entree" id="b-csv">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h8"/></svg>
+    <span><b>Importer le CSV rempli</b><small>Toute la fiche se remplit, avec ses verdicts.</small></span>
+  </button>
+  <button type="button" class="entree" id="b-ouvrir">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    <span><b>Ouvrir une fiche existante</b><small>Un fichier .yaml, pour le relire ou le modifier.</small></span>
+  </button>
+  <input type="file" id="f-csv" accept=".csv,.txt,text/csv" class="cache">
+  <input type="file" id="f-yaml" accept=".yaml,.yml,text/yaml" class="cache">
 </div>
+<p id="message-import" role="status"></p>
 
 <main class="page">
 <div>
-  <section class="bloc" id="bloc-paquet">
-    <h2>Ce que le fournisseur doit livrer</h2>
-    <p class="dit">Un agent n'entre dans HAS qu'avec ce paquet complet. Tout ce qui figure dans la fiche ci-dessous en vient.</p>
-    <div class="deux">
-      <div>
-        <h3>Le paquet</h3>
-        <ol class="paquet">
-          <li><strong>L'image Docker de l'agent, en fichier .tar</strong> (<code>docker save -o agent.tar editeur/agent:1.0</code>). Elle contient tout le logiciel : HAS n'installe rien d'autre.</li>
-          <li><strong>L'empreinte SHA-256 du fichier</strong> (<code>sha256sum agent.tar</code>), envoyée par un autre canal que le fichier, par exemple par mail.</li>
-          <li><strong>Le nom et la version de l'image</strong>, tels qu'ils ressortent du .tar (ex. <code>editeur/agent:1.0</code>). Jamais « latest ».</li>
-          <li><strong>La commande qui lance l'agent</strong> (la ligne CMD de son Dockerfile).</li>
-          <li><strong>La matrice de flux</strong> : chaque destination que l'agent joint (adresse, port, protocole, authentification).</li>
-          <li><strong>La matrice d'actions</strong> : chaque appel qu'il fait sur ces flux (méthode + chemin), avec ce que l'appel fait en clair.</li>
-          <li><strong>Ses limites</strong> : mémoire, processeurs, processus, /tmp.</li>
-        </ol>
-        <p class="dit" style="margin-top:8px">Aucune clé ni aucun mot de passe dans l'image ou le paquet : la clé du LLM est déposée par le SOC sur la VM.</p>
-      </div>
-      <div>
-        <h3>Ce que la cage impose à l'agent</h3>
-        <ul class="paquet">
-          <li>Il tourne sans droits d'administrateur (utilisateur 10001), sans aucun privilège.</li>
-          <li>Il ne peut écrire que dans <code>/app/data</code> et <code>/tmp</code> : le reste est en lecture seule.</li>
-          <li>Il lit l'adresse du LLM dans <code>&lt;NOM&gt;_BASE_URL</code> (ex. <code>SCALEWAY_BASE_URL</code>) et sa clé dans la variable déclarée : il n'y trouve qu'un jeton de remplacement, la vraie clé est ajoutée en route.</li>
-          <li>Il ne joint que les flux déclarés, et seulement avec les appels déclarés. Tout le reste est refusé et tracé.</li>
-          <li>Il n'ouvre aucun port d'écoute.</li>
-          <li>Pour l'instant, l'image doit contenir <code>/bin/sh</code> et Python 3 (le test de démarrage de HAS les utilise).</li>
-        </ul>
-      </div>
+  <section class="bloc bloc-paquet" id="bloc-paquet">
+    <h2>Ce que le fournisseur livre</h2>
+    <p class="dit">Un agent n'entre dans HAS qu'avec ces trois éléments. Aucune clé ni aucun mot de passe dedans : la clé d'API est déposée par le SOC sur la VM.</p>
+    <div class="tuiles">
+      <div class="tuile"><b>1. L'image de l'agent</b><span>En fichier .tar : <code>docker save -o agent.tar editeur/agent:1.0</code>. Elle contient tout son logiciel.</span></div>
+      <div class="tuile"><b>2. Son empreinte</b><span><code>sha256sum agent.tar</code>, envoyée par un autre canal que le fichier (par mail, par exemple).</span></div>
+      <div class="tuile"><b>3. Le gabarit CSV rempli</b><span>Nom et version de l'image, commande de lancement, limites, flux et actions.</span></div>
+    </div>
+    <details class="imposes">
+      <summary>Ce que la cage impose à l'agent</summary>
+      <ul>
+        <li>Aucun droit d'administrateur, aucun privilège (utilisateur 10001).</li>
+        <li>Écriture seulement dans <code>/app/data</code> et <code>/tmp</code>.</li>
+        <li>Adresse du LLM dans <code>&lt;NOM&gt;_BASE_URL</code> ; dans la variable de la clé, un jeton de remplacement (la vraie clé est ajoutée en route).</li>
+        <li>Seulement les flux et les appels déclarés ; tout le reste est refusé et tracé.</li>
+        <li>Aucun port d'écoute.</li>
+        <li>Pour l'instant : <code>/bin/sh</code> et Python 3 dans l'image (test de démarrage).</li>
+      </ul>
+    </details>
+    <div class="verdicts-legende">Chaque ligne reçoit un verdict :
+      <span class="pastille p-permis">Permis</span><span class="pastille p-demande">Sur demande</span><span class="pastille p-interdit">Interdit</span><span class="pastille p-pasencore">Pas encore pris en charge</span>
     </div>
   </section>
 
@@ -238,7 +289,7 @@
   <section class="bloc" id="bloc-flux">
     <h2><span class="n">2</span>Déclarer ses flux</h2>
     <p class="dit">Une ligne par connexion : vers qui l'agent parle, ou qui lui parle. La réponse revient par la même connexion, il n'y a pas de flux retour à déclarer. Tout ce qui n'est pas déclaré est bloqué.</p>
-    <table>
+    <table class="matrice">
       <thead><tr><th>Type</th><th>Destination</th><th style="width:70px">Port</th><th>Authentification</th><th>Nom court</th><th>Variable de la clé</th><th>Verdict</th><th><span class="cache">Retirer</span></th></tr></thead>
       <tbody id="flux"></tbody>
     </table>
@@ -251,7 +302,7 @@
   <section class="bloc" id="bloc-actions">
     <h2><span class="n">3</span>Déclarer ses actions</h2>
     <p class="dit">Une ligne par chose que l'agent fait sur un flux. La cage ne garantit une action que si elle s'écrit comme un appel précis : une méthode et un chemin. Une action décrite seulement en clair (« écrire un compte rendu dans Easily ») part en revue SOC.</p>
-    <table>
+    <table class="matrice">
       <thead><tr><th>Flux</th><th>Action, en clair</th><th style="width:110px">Méthode</th><th>Chemin</th><th>Verdict</th><th><span class="cache">Retirer</span></th></tr></thead>
       <tbody id="actions"></tbody>
     </table>
@@ -296,7 +347,7 @@
     <div id="p-cmd" role="tabpanel" class="cmd">
       <h4>Votre connexion à la VM</h4>
       <p>Gardée dans ce navigateur, elle complète les commandes.</p>
-      <div class="champs" style="margin-bottom:14px">
+      <div class="champs connexion">
         <div class="c12"><label for="cle-ssh">Clé SSH sur ce PC</label><input id="cle-ssh" class="mono" placeholder="ex. C:\Users\vous\Desktop\cle_ssh" autocomplete="off"></div>
         <div class="c12"><label for="vm">Compte et adresse de la VM</label><input id="vm" class="mono" placeholder="ex. azureuser@4.231.105.226" autocomplete="off"></div>
       </div>
@@ -315,9 +366,9 @@
       <button type="button" class="principal" id="telecharger">Télécharger la fiche</button>
       <button type="button" id="copier">Copier la fiche</button>
     </div>
-    <div class="discret">
-      <button type="button" id="exemple">Remplir avec l'exemple agent-test</button>
-      <button type="button" id="vider">Tout effacer</button>
+    <div class="discret-zone">
+      <button type="button" class="discret" id="exemple">Remplir avec l'exemple agent-test</button>
+      <button type="button" class="discret" id="vider">Tout effacer</button>
     </div>
   </div>
 </aside>
@@ -459,6 +510,9 @@ function construireYAML(etat, llmId, vActions) {
   const a = etat.agent, L = [];
   L.push(`# Fiche de l'agent ${a.agent || "<agent>"} — produite par la page « Fiche d'agent » de HAS`);
   L.push(`# À déposer dans /etc/has/apps/${a.agent || "<agent>"}.yaml, puis : sudo has generer ${a.agent || "<agent>"}`);
+  // Livraison de l'image : en commentaire (le kit ne la lit pas ; la page la relit avec « Ouvrir une fiche »)
+  L.push(`# livraison: ${a.livraison === "registre" ? "registre" : "fichier"}` +
+         (a.livraison !== "registre" ? `  fichier: ${(a.fichier || "").trim()}  empreinte: ${String(a.empreinte || "").trim()}` : ""));
   L.push("");
   L.push(`agent: ${a.agent || ""}`);
   L.push(`version: ${q(a.version || "")}`);
@@ -518,7 +572,129 @@ function commandesDeploiement(a, conn) {
   return { pc, vm };
 }
 
-if (typeof module !== "undefined") module.exports = { commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V };
+// ======================================================================= GABARIT CSV ET OUVERTURE D'UNE FICHE
+// Le gabarit CSV : ce qu'on envoie au fournisseur. Séparateur « ; » (Excel en français), une ligne par
+// information. Les lignes qui commencent par « # » ou par « partie » sont des explications : ignorées à l'import.
+const GABARIT_CSV = [
+  "# Gabarit de fiche d'agent — Hospital Agent Sandbox (HAS). Une ligne par information ; ne pas changer la 1re colonne.",
+  "# À renvoyer au SOC avec l'image de l'agent (fichier .tar) et, par un autre canal, l'empreinte SHA-256 du fichier.",
+  "partie;champ;valeur;aide",
+  "agent;nom;;minuscules, chiffres et tirets (ex. assistant-cr)",
+  "agent;version;;ex. 1.0",
+  "agent;image;;nom et version de l'image Docker, tels qu'ils ressortent du .tar (ex. editeur/assistant:1.0)",
+  "agent;livraison;fichier;fichier (.tar) ou registre",
+  "agent;fichier;;nom du fichier .tar livré (ex. assistant-cr.tar)",
+  "agent;empreinte;;empreinte SHA-256 du fichier .tar (64 caractères, résultat de sha256sum)",
+  "agent;commande;;commande qui lance l'agent (la ligne CMD du Dockerfile, ex. python3 /app/main.py)",
+  "agent;permanent;non;oui (tourne en continu) ou non (lancé à la demande)",
+  "agent;memoire;2g;mémoire maximale (ex. 2g, 512m)",
+  "agent;cpu;2;processeurs au plus (ex. 2, 0.5)",
+  "agent;processus;256;processus au plus",
+  "agent;tmp;256m;taille maximale de /tmp",
+  "partie;type;destination;port;authentification;nom court;variable de la clé",
+  "flux;api-cle;https://api.scaleway.ai;443;cle-api;scaleway;SCALEWAY_API_KEY",
+  "# types de flux : api-cle (HTTPS sortant), base (base de données), agent (vers un autre agent), entrant, autre ; authentification : cle-api, aucune, autre",
+  "partie;nom court du flux;action en clair;méthode;chemin",
+  "action;scaleway;générer une réponse;POST;/v1/chat/completions",
+  "# méthode : GET, POST, PUT, PATCH ou DELETE ; chemin commençant par / (ex. /v1/chat/completions)",
+].join("\r\n") + "\r\n";
+
+// Découpe un CSV (« ; », « , » ou tabulation ; guillemets comme Excel). Renvoie un tableau de lignes.
+function lireCSV(texte) {
+  texte = String(texte).replace(/^﻿/, "");
+  const premiere = texte.split(/\r?\n/).find(l => l.trim() && !l.trim().startsWith("#")) || "";
+  const sep = [";", "\t", ","].sort((x, y) => premiere.split(y).length - premiere.split(x).length)[0];
+  const lignes = []; let ligne = [], champ = "", guill = false;
+  for (let i = 0; i < texte.length; i++) {
+    const c = texte[i];
+    if (guill) {
+      if (c === '"' && texte[i + 1] === '"') { champ += '"'; i++; }
+      else if (c === '"') guill = false;
+      else champ += c;
+    } else if (c === '"') guill = true;
+    else if (c === sep) { ligne.push(champ); champ = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && texte[i + 1] === "\n") i++;
+      ligne.push(champ); lignes.push(ligne); ligne = []; champ = "";
+    } else champ += c;
+  }
+  if (champ || ligne.length) { ligne.push(champ); lignes.push(ligne); }
+  return lignes.map(l => l.map(x => x.trim()));
+}
+
+// CSV du fournisseur → état de la page { agent, flux, actions } + remarques sur les lignes non comprises.
+function importerCSV(texte) {
+  const agent = {}, flux = [], actions = [], remarques = [];
+  const CHAMPS_AGENT = { nom: "agent", version: "version", image: "image", livraison: "livraison", fichier: "fichier",
+    empreinte: "empreinte", commande: "commande", permanent: "permanent", memoire: "memoire", "mémoire": "memoire",
+    cpu: "cpu", processus: "processus", tmp: "tmp" };
+  let id = 0;
+  lireCSV(texte).forEach((l, n) => {
+    const partie = (l[0] || "").toLowerCase();
+    if (!partie || partie.startsWith("#") || partie === "partie") return;
+    if (partie === "agent") {
+      const k = CHAMPS_AGENT[(l[1] || "").toLowerCase()];
+      if (k) agent[k] = l[2] || ""; else remarques.push(`ligne ${n + 1} : champ inconnu « ${l[1]} »`);
+    } else if (partie === "flux") {
+      flux.push({ id: ++id, type: l[1] || "api-cle", destination: l[2] || "", port: l[3] || "", auth: l[4] || "aucune", nom: l[5] || "", variable: l[6] || "" });
+    } else if (partie === "action") {
+      actions.push({ id: ++id, fluxNom: l[1] || "", description: l[2] || "", methode: (l[3] || "").toUpperCase(), chemin: l[4] || "" });
+    } else remarques.push(`ligne ${n + 1} : « ${l[0]} » n'est ni agent, ni flux, ni action`);
+  });
+  for (const a of actions) {
+    const f = flux.find(x => x.nom === a.fluxNom) || (flux.length === 1 ? flux[0] : null);
+    a.flux = f ? f.id : "";
+    if (!f) remarques.push(`action « ${a.description || a.chemin} » : flux « ${a.fluxNom} » introuvable`);
+    delete a.fluxNom;
+  }
+  return { agent, flux, actions, remarques };
+}
+
+// Fiche YAML produite par cette page (ou du même modèle) → état de la page. Lecteur volontairement limité
+// au format des fiches HAS : clés simples, « ressources », une liste « flux » et ses « actions ».
+function ouvrirFiche(texte) {
+  const agent = {}, flux = [], actions = [], remarques = [];
+  const valeur = (v) => { v = v.replace(/\s+#.*$/, "").trim(); return v.replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1"); };
+  let id = 0, section = "", fluxCourant = null, dansActions = false;
+  for (const brute of String(texte).replace(/^﻿/, "").split(/\r?\n/)) {
+    const liv = /^#\s*livraison:\s*(\w+)/.exec(brute);
+    if (liv) {
+      agent.livraison = liv[1];
+      const fi = /fichier:\s+(?!empreinte:)(\S+)/.exec(brute), em = /empreinte:\s+(\S+)/.exec(brute);
+      if (fi) agent.fichier = fi[1]; if (em) agent.empreinte = em[1];
+      continue;
+    }
+    if (!brute.trim() || brute.trim().startsWith("#")) continue;
+    const ind = brute.length - brute.trimStart().length, l = brute.trim();
+    let m;
+    if (ind === 0 && (m = /^([a-z]+):\s*(.*)$/.exec(l))) {
+      section = m[1]; fluxCourant = null; dansActions = false;
+      const v = valeur(m[2]);
+      if (section === "agent") agent.agent = v;
+      else if (["version", "image", "commande", "permanent"].includes(section)) agent[section] = v;
+      else if (!["ressources", "flux"].includes(section)) remarques.push(`clé inconnue : ${section}`);
+    } else if (section === "ressources" && (m = /^(memoire|cpu|processus|tmp):\s*(.*)$/.exec(l))) {
+      agent[m[1]] = valeur(m[2]);
+    } else if (section === "flux" && (m = /^-\s*nom:\s*(.*)$/.exec(l))) {
+      fluxCourant = { id: ++id, type: "api-cle", destination: "", port: "443", auth: "aucune", nom: valeur(m[1]), variable: "" };
+      flux.push(fluxCourant); dansActions = false;
+    } else if (fluxCourant && /^actions:\s*(#.*)?$/.test(l)) {
+      dansActions = true;
+    } else if (fluxCourant && dansActions && (m = /^-\s*(GET|POST|PUT|PATCH|DELETE)\s+(\S+)(?:\s*#\s*(.*))?$/.exec(l))) {
+      actions.push({ id: ++id, flux: fluxCourant.id, methode: m[1], chemin: m[2], description: (m[3] || "").trim() });
+    } else if (fluxCourant && (m = /^(vers|authentification|variable):\s*(.*)$/.exec(l))) {
+      const v = valeur(m[2]);
+      if (m[1] === "vers") fluxCourant.destination = v;
+      else if (m[1] === "authentification") fluxCourant.auth = v;
+      else fluxCourant.variable = v;
+      dansActions = false;
+    } else remarques.push(`ligne non comprise : ${l}`);
+  }
+  if (!("livraison" in agent)) agent.livraison = "registre";
+  return { agent, flux, actions, remarques };
+}
+
+if (typeof module !== "undefined") module.exports = { GABARIT_CSV, lireCSV, importerCSV, ouvrirFiche, commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V };
 
 
 // ======================================================================= INTERFACE
@@ -668,9 +844,6 @@ if (typeof document !== "undefined") (function () {
   $("o-cmd").addEventListener("click", () => onglet("o-cmd"));
   $("o-yaml").addEventListener("click", () => onglet("o-yaml"));
 
-  // ---- Encadré « Avant de commencer » (on se souvient qu'il a été lu, si le navigateur le permet)
-  try { if (localStorage.getItem("has-avant-lu") === "1") $("avant").classList.add("cache"); } catch (e) {}
-  $("fermer-avant").addEventListener("click", () => { $("avant").classList.add("cache"); try { localStorage.setItem("has-avant-lu", "1"); } catch (e) {} });
 
   // ---- Connexion à la VM (gardée dans ce navigateur si possible)
   for (const id of ["cle-ssh", "vm"]) {
@@ -708,6 +881,35 @@ if (typeof document !== "undefined") (function () {
     const lien = Object.assign(document.createElement("a"), { href: url, download: nom });
     document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+
+  // ---- Gabarit CSV, import, ouverture d'une fiche
+  function telechargerTexte(nom, texte, type) {
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + texte], { type }));
+    const lien = Object.assign(document.createElement("a"), { href: url, download: nom });
+    document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function charger(res, origine) {
+    vider();
+    for (const c of CHAMPS) if (res.agent[c] !== undefined && res.agent[c] !== "") $(c).value = res.agent[c];
+    for (const f of res.flux) { ajouterFlux(f); compteur = Math.max(compteur, f.id); }
+    for (const a of res.actions) { ajouterAction(a); compteur = Math.max(compteur, a.id); }
+    rafraichir();
+    const m = $("message-import");
+    m.className = res.remarques.length ? "ko" : "ok";
+    m.textContent = `${origine} : ${res.flux.length} flux, ${res.actions.length} action(s) chargés.` +
+      (res.remarques.length ? " À vérifier : " + res.remarques.join(" ; ") : " Vérifiez les verdicts ci-dessous.");
+  }
+  function lireFichier(entree, traiter, origine) {
+    const f = entree.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { try { charger(traiter(r.result), `${origine} « ${f.name} »`); } catch (e) { $("message-import").className = "ko"; $("message-import").textContent = `Impossible de lire « ${f.name} » : ${e.message}`; } entree.value = ""; };
+    r.readAsText(f, "utf-8");
+  }
+  $("b-gabarit").addEventListener("click", () => telechargerTexte("gabarit-agent-HAS.csv", GABARIT_CSV, "text/csv;charset=utf-8"));
+  $("b-csv").addEventListener("click", () => $("f-csv").click());
+  $("b-ouvrir").addEventListener("click", () => $("f-yaml").click());
+  $("f-csv").addEventListener("change", () => lireFichier($("f-csv"), importerCSV, "CSV"));
+  $("f-yaml").addEventListener("change", () => lireFichier($("f-yaml"), ouvrirFiche, "Fiche"));
 
   ajouterConnu("scaleway");
   rafraichir();
