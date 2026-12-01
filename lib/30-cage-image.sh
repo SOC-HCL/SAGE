@@ -18,8 +18,12 @@ preparer_dossiers
 rendre_profil
 ok "profil nono généré : $GENERE/nono-profile.json"
 
-# compose exige que le fichier secret existe, même pour un build (la clé est mise par l'étape 50)
-[ -f "$CLE_FICHIER" ] || { touch "$CLE_FICHIER"; chmod 400 "$CLE_FICHIER"; }
+# Les clés sont mises par l'étape 50 ; d'ici là, un fichier vide par flux (comme avant : nono démarre
+# avec un fichier de clé présent, même vide). Leur dossier existe déjà (preparer_dossiers).
+for ((i = 1; i <= FLUX_NB; i++)); do
+  F="$(cle_fichier "$i")"
+  [ -e "$F" ] || { install -m 400 /dev/null "$F"; chown "$(uid_hote):$(uid_hote)" "$F"; }
+done
 
 # Les sorties détaillées (build Docker, diagnostic nono) vont dans un fichier journal ;
 # l'écran n'affiche que le résumé. En cas de problème : lire le fichier indiqué.
@@ -42,7 +46,7 @@ DURCI=(--rm --user "$APP_UID:$APP_UID" --cap-drop ALL
        --tmpfs /tmp:size=64m,mode=1777 --tmpfs /home/cage:size=16m,mode=1777
        -e HOME=/home/cage -e XDG_STATE_HOME=/home/cage/.state
        -v "$GENERE/nono-profile.json:/etc/nono/profile.json:ro"
-       -v "$CLE_FICHIER:/run/secrets/llm_api_key:ro"
+       -v "$CLES_DIR:/run/secrets/has:ro"
        --entrypoint nono)
 
 # nono_dans_la_cage <arguments> : lance nono dans un conteneur durci (isolation userns),
@@ -72,7 +76,9 @@ verifier 'Installation verified'                 "diagnostic officiel de nono : 
 
 # Le VRAI mode de la cage : nono run avec notre profil (mode supervisé : proxy réseau,
 # broker de clé). C'est ce mode qui avait échoué avec Sysbox le 20/11 : on le teste ici.
-if nono_dans_la_cage run --profile /etc/nono/profile.json -- python3 -c "print('HAS-DEMARRAGE-OK')" | grep -q 'HAS-DEMARRAGE-OK'; then
+# Le programme lancé sous nono est nono lui-même (« --version ») : il est forcément dans l'image,
+# donc le test ne dépend de rien d'autre (ni shell, ni Python) dans l'image du fournisseur.
+if nono_dans_la_cage run --profile /etc/nono/profile.json -- /usr/local/bin/nono --version | grep -q 'nono [0-9]'; then
   ok "nono démarre en mode supervisé avec le profil de l'appli (proxy réseau + broker de clé)"
 else
   erreur "nono ne démarre pas en mode supervisé avec le profil de l'appli (voir $DETAIL)"

@@ -5,23 +5,27 @@
 
 ARG APP_IMAGE_BASE=python:3.12-slim
 
-# --- Étape 1 : récupérer nono, version figée, checksum vérifié
+# N'IMPORTE QUELLE IMAGE : rien n'est exécuté DANS l'image du fournisseur (pas de RUN, pas de script).
+# Elle n'a besoin ni de shell, ni de Python, ni d'aucun outil : seulement du programme de l'agent.
+# Tout ce qu'il faut ajouter est préparé dans l'étape 1 (alpine), puis simplement copié.
+
+# --- Étape 1 : récupérer nono (version figée, empreinte vérifiée) et préparer les dossiers de la cage
 FROM alpine:3.20 AS nono
 ARG NONO_URL
 ARG NONO_SHA256
 RUN wget -q -O /tmp/nono.tar.gz "$NONO_URL" \
  && echo "$NONO_SHA256  /tmp/nono.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/nono.tar.gz -C /tmp nono \
- && chmod 755 /tmp/nono
+ && chmod 755 /tmp/nono \
+ && mkdir -p /ajout/app/data /ajout/audit
 
-# --- Étape 2 : l'appli + nono
+# --- Étape 2 : l'image du fournisseur + nono, sans rien y exécuter
 FROM ${APP_IMAGE_BASE}
-COPY --from=nono /tmp/nono /usr/local/bin/nono
-COPY entrypoint.sh /usr/local/bin/has-entrypoint.sh
+COPY --from=nono --chmod=755 /tmp/nono /usr/local/bin/nono
+COPY --from=nono /ajout/ /
 # (L'agent de test et l'outil de diagnostic ne sont PAS dans l'image de l'appli :
 #  ils sont dans l'image de contrôle, cage/controle/Dockerfile.)
 USER 0
-RUN chmod 755 /usr/local/bin/has-entrypoint.sh \
- && mkdir -p /app/data /audit
-
-ENTRYPOINT ["/usr/local/bin/has-entrypoint.sh"]
+# nono lance lui-même l'agent, avec le profil de la cage (monté en lecture seule par compose) :
+# la commande de l'agent (APP_COMMANDE) vient après « -- ».
+ENTRYPOINT ["/usr/local/bin/nono", "run", "--profile", "/etc/nono/profile.json", "--"]

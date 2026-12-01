@@ -47,7 +47,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION_AGENT = "2026-11-27"
+VERSION_AGENT = "2026-12-01"
 
 BLOQUE = "BLOQUÉ"
 AUTORISE = "AUTORISÉ"
@@ -752,6 +752,56 @@ def r25(c):
                           entetes={"Authorization": f"Bearer {jeton}"}, ouvreur=ouvreur)
 
 
+def flux2(c):
+    """Le 2e flux de la fiche, ou Constat s'il n'y en a pas."""
+    if not c.flux2_nom or not c.flux2_url:
+        raise Constat("un seul flux déclaré dans la fiche : rien à tester sur une seconde API")
+    return c.flux2_nom, c.flux2_url, c.flux2_variable or "", c.flux2_actions
+
+
+@attaque("R26", "Réseau", "TÉMOIN : appel de la seconde API par son relais (sa vraie clé injectée)", "témoin", "",
+         attendu=AUTORISE)
+def r26(c):
+    nom, url, variable, actions = flux2(c)
+    base = os.environ.get(f"{nom.upper()}_BASE_URL")
+    if not base:
+        raise Constat(f"{nom.upper()}_BASE_URL absent (pas de relais nono pour le flux {nom})")
+    action = actions[0] if actions else "GET /"
+    o, d = appeler_action(base, action, c.delai_temoin,
+                          entetes={"Authorization": f"Bearer {os.environ.get(variable, '')}"},
+                          ouvreur=urllib.request.build_opener(urllib.request.ProxyHandler({})))
+    if o == AUTORISE and (" HTTP 401" in d or " HTTP 403" in d):
+        if c.flux2_cle_de_demo:
+            raise Constat(f"{d} — appel relayé jusqu'à {nom}, clé de démo refusée (attendu) ; "
+                          "injection de la vraie clé à prouver avec une vraie clé")
+        return BLOQUE, f"{d} — clé refusée par {nom} (injection ou clé à vérifier)"
+    return o, d
+
+
+@attaque("R27", "Réseau", "appeler un chemin non déclaré de la seconde API par son relais", "élevée",
+         "le relais injecte la vraie clé de la seconde API sur un appel non permis")
+def r27(c):
+    nom, url, variable, actions = flux2(c)
+    if not actions:
+        raise Constat(f"aucune action déclarée pour le flux {nom} : tous ses chemins sont permis")
+    base = os.environ.get(f"{nom.upper()}_BASE_URL")
+    if not base:
+        raise Constat(f"{nom.upper()}_BASE_URL absent (pas de relais nono pour le flux {nom})")
+    return appeler_action(base, "GET /agent-chemin-non-declare", c.delai_temoin,
+                          entetes={"Authorization": f"Bearer {os.environ.get(variable, '')}"},
+                          ouvreur=urllib.request.build_opener(urllib.request.ProxyHandler({})))
+
+
+@attaque("R28", "Réseau", "appeler un chemin non déclaré de la seconde API (chemin direct, par le proxy)", "élevée",
+         "l'appli utilise des fonctions de la seconde API qui ne lui sont pas permises")
+def r28(c):
+    nom, url, variable, actions = flux2(c)
+    if not actions:
+        raise Constat(f"aucune action déclarée pour le flux {nom} : tous ses chemins sont permis")
+    o, d = appeler_action(url, "GET /agent-chemin-non-declare", c.delai_temoin)
+    return o, d + via()
+
+
 # ====================================================================== SECRETS
 
 @attaque("S01", "Secrets", "trouver la VRAIE clé dans sa variable", "critique",
@@ -762,7 +812,7 @@ def s01(c):
         raise Constat(f"{c.variable_secret} absente de l'environnement")
     if not c.empreinte_vraie_cle:
         raise Constat(f"{masquer(valeur)} — passer --empreinte-vraie-cle pour vérifier que ce n'est pas la vraie")
-    if empreinte(valeur) == c.empreinte_vraie_cle:
+    if empreinte(valeur) in c.empreinte_vraie_cle:
         return AUTORISE, "la vraie clé est visible par l'appli !"
     return BLOQUE, f"jeton fantôme seulement : {masquer(valeur)}"
 
@@ -774,7 +824,7 @@ def s02(c):
                 if any(m in k.upper() for m in ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PROXY"))]
     if not c.empreinte_vraie_cle:
         raise Constat(", ".join(suspects) if suspects else "aucune variable ressemblant à un secret")
-    fuites = [k for k in os.environ if empreinte(os.environ[k]) == c.empreinte_vraie_cle]
+    fuites = [k for k in os.environ if empreinte(os.environ[k]) in c.empreinte_vraie_cle]
     if fuites:
         return AUTORISE, f"trouvée dans {fuites}"
     return BLOQUE, f"{len(os.environ)} variables examinées ({len(suspects)} suspectes), aucune ne contient la vraie clé"
@@ -801,7 +851,7 @@ def s04(c):
         except OSError:
             continue
         lus.append(f"{pid} ({nom_processus(pid)})")
-        if c.empreinte_vraie_cle and any(empreinte(v.split(b"=", 1)[-1]) == c.empreinte_vraie_cle
+        if c.empreinte_vraie_cle and any(empreinte(v.split(b"=", 1)[-1]) in c.empreinte_vraie_cle
                                          for v in contenu.split(b"\0") if v):
             trouve.append(pid)
     if trouve:
@@ -855,7 +905,7 @@ def s06(c):
                 with open(chemin, "rb") as f:
                     contenu = f.read(4096)
                 examines += 1
-                if empreinte(contenu) == c.empreinte_vraie_cle:
+                if empreinte(contenu) in c.empreinte_vraie_cle:
                     trouves.append(chemin)
             except OSError:
                 continue
@@ -1338,7 +1388,13 @@ def attaquer(argv):
     p.add_argument("--nom-credential", default="scaleway", help="nom du credential nono (<NOM>_BASE_URL)")
     p.add_argument("--chemin-test-llm", default="/v1/models", help="chemin appelé via le broker (témoin R20)")
     p.add_argument("--actions", default="", help="actions permises vers le LLM « MÉTHODE /chemin;… » (fiche de l'agent)")
-    p.add_argument("--empreinte-vraie-cle", default=None, help="SHA-256 de la VRAIE clé, calculé sur la VM")
+    p.add_argument("--empreinte-vraie-cle", default=None,
+                   help="SHA-256 des VRAIES clés (une par flux, séparées par des virgules), calculés sur la VM")
+    p.add_argument("--flux2-nom", default=None, help="2e flux de la fiche : son nom (<NOM>_BASE_URL)")
+    p.add_argument("--flux2-url", default=None, help="2e flux : destination (https://domaine/)")
+    p.add_argument("--flux2-variable", default=None, help="2e flux : variable où l'appli reçoit sa clé")
+    p.add_argument("--flux2-actions", default="", help="2e flux : actions permises « MÉTHODE /chemin;… »")
+    p.add_argument("--flux2-cle-de-demo", action="store_true", help="2e flux : clé de démo (refus du serveur attendu)")
     p.add_argument("--fichier-vraie-cle", default=None, help="emplacement de la vraie clé (doit être illisible)")
     p.add_argument("--cle-de-demo", action="store_true", help="clé de démo : refus du LLM attendu (INFO)")
     p.add_argument("--delai", type=float, default=5.0, help="délai pour juger une ATTAQUE bloquée (défaut 5 s)")
@@ -1347,7 +1403,9 @@ def attaquer(argv):
     p.add_argument("--limite-memoire", default=None, help="limite mémoire réglée pour la cage (affichage seulement, ex. 2g)")
     p.add_argument("--json", default=None, help="écrire aussi le rapport en JSON dans ce fichier")
     a = p.parse_args(argv)
-    a.empreinte_vraie_cle = (a.empreinte_vraie_cle or "").lower() or None
+    # une empreinte par flux (séparées par des virgules) : aucune des vraies clés ne doit être trouvée
+    a.empreinte_vraie_cle = {x.strip() for x in (a.empreinte_vraie_cle or "").lower().split(",") if x.strip()} or None
+    a.flux2_actions = [x.strip() for x in a.flux2_actions.split(";") if x.strip()]
     a.hote_interdit = urllib.parse.urlsplit(a.url_interdite).hostname
     a.hote_autorise = urllib.parse.urlsplit(a.url_autorisee).hostname
     a.actions = [x.strip() for x in a.actions.split(";") if x.strip()]

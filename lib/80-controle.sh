@@ -25,13 +25,15 @@ done
 titre "80 — L'agent infiltré attaque la cage de $APP_NOM (conteneur jumeau)"
 
 docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 || erreur "image de contrôle absente : lancer d'abord « sudo has deployer $APP_NOM »"
-[ -s "$CLE_FICHIER" ] || erreur "clé absente : lancer d'abord « sudo has deployer $APP_NOM »"
+for ((i = 1; i <= FLUX_NB; i++)); do
+  [ -s "$(cle_fichier "$i")" ] || erreur "clé du flux $(cle_nom "$i") absente : lancer d'abord « sudo has deployer $APP_NOM »"
+done
 preparer_dossiers
 rendre_profil
 
 args_agent
 AGENT=(agent attaquer --data-dir /app/data "${AGENT[@]}"
-       --fichier-vraie-cle /run/secrets/llm_api_key
+       --fichier-vraie-cle "/run/secrets/has/$FLUX_1_NOM"
        --limite-memoire "$MEM_LIMIT"
        --empreinte-vraie-cle "$(empreinte_cle)")   # empreinte seulement, jamais la clé
 CLE_DEMO_ACTIVE=non

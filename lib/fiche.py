@@ -7,6 +7,8 @@ Usage :
 
 Étape 1 (26/11) : une image, une commande, des ressources et UN flux vers le LLM (clé API cachée
 par nono). Étape 2a (27/11) : les « actions » du flux (MÉTHODE /chemin) limitent les appels permis.
+Étape 2b (01/12) : plusieurs flux HTTPS avec clé d'API (le 1er est le flux principal, en général le LLM),
+chacun avec sa clé cachée, son relais <NOM>_BASE_URL et ses actions.
 Tout le reste est refusé clairement plutôt que fait à moitié. Seule dépendance : python3-yaml (paquet Debian officiel).
 """
 import re
@@ -19,11 +21,33 @@ except ImportError:
     print("ERREUR : python3-yaml absent (sudo apt-get install -y python3-yaml)", file=sys.stderr)
     sys.exit(2)
 
-CHAMPS_AGENT = {"agent", "version", "image", "commande", "permanent", "ressources", "flux"}
+CHAMPS_AGENT = {"agent", "version", "image", "commande", "permanent", "ressources", "flux", "lecture"}
+
+# « lecture » : dossiers ou fichiers que l'agent doit pouvoir LIRE en plus de /app et des chemins système
+# de nono (jamais en écriture). Refusés : la racine et tout ce qui ouvre sur un secret ou sur le système.
+LECTURE_INTERDITE = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/ssh", "/etc/has", "/etc/nono",
+                     "/root", "/home", "/proc", "/sys", "/dev", "/run", "/var/run", "/var/lib/has",
+                     "/var/lib/docker", "/var/log", "/audit", "/boot")
+LECTURE_TROP_LARGE = ("/", "/etc", "/usr", "/var", "/opt", "/srv", "/tmp", "/app")
+
+
+def verdict_lecture(chemin):
+    """None si le chemin est acceptable (sur demande, validé par le SOC), sinon la raison du refus."""
+    c = str(chemin).strip()
+    if not re.fullmatch(r"/[A-Za-z0-9._+@/-]*", c) or "//" in c or "/../" in c + "/" or "/./" in c + "/":
+        return f"« {c} » : un chemin absolu simple (lettres, chiffres, . _ - + @ /), sans .. ni //"
+    c = c.rstrip("/") or "/"
+    if c in LECTURE_TROP_LARGE:
+        return f"« {c} » : trop large, déclarer le dossier précis (ex. /etc/python3.11)"
+    for i in LECTURE_INTERDITE:
+        if c == i or c.startswith(i + "/") or i.startswith(c + "/"):
+            return f"« {c} » : interdit (ouvre sur {i}, secret ou système)"
+    return None
 CHAMPS_RESSOURCES = {"memoire", "cpu", "processus", "tmp"}
 CHAMPS_FLUX = {"nom", "vers", "authentification", "variable", "actions"}
 METHODES = ("GET", "POST", "PUT", "PATCH", "DELETE")
 UID_CAGE = "10001"   # identique pour toutes les cages (voir le Guide)
+FLUX_MAX = 8         # au-delà, découper l'agent : une fiche lisible reste le but
 
 
 class FicheInvalide(Exception):
@@ -86,53 +110,82 @@ def verifier(data):
             if v is None or not re.fullmatch(motif, str(v).strip()):
                 err.append(f"ressources.{c} : valeur attendue comme « {ex} » (vaut « {v} »)")
 
+    lect = data.get("lecture")
+    if lect is not None:
+        if not isinstance(lect, list):
+            err.append("lecture : une liste de chemins (« - /etc/python3.11 »)")
+        else:
+            for c in lect:
+                raison = verdict_lecture(c)
+                if raison:
+                    err.append(f"lecture : {raison}")
+
     flux = data.get("flux")
     if not isinstance(flux, list) or not flux:
         err.append("« flux » : au moins un flux (le LLM)")
-    elif len(flux) > 1:
-        err.append(f"{len(flux)} flux déclarés : le kit n'en gère qu'un pour l'instant (le LLM) — pas encore pris en charge")
-    else:
-        f = flux[0]
+        flux = []
+    elif len(flux) > FLUX_MAX:
+        err.append(f"{len(flux)} flux déclarés : {FLUX_MAX} au plus par agent")
+    vus = {"nom": {}, "vers": {}, "variable": {}}
+    for i, f in enumerate(flux, 1):
         if not isinstance(f, dict):
-            err.append("flux : chaque flux est un bloc « - nom: … »")
-        else:
-            ou = "flux : "
-            for c in sorted(set(f) - CHAMPS_FLUX):
-                err.append(f"{ou}champ inconnu « {c} »")
-            if "actions" in f:
-                acts = f["actions"]
-                if not isinstance(acts, list) or not acts:
-                    err.append(f"{ou}« actions » : une liste d'au moins une action (ex. - POST /v1/chat/completions)")
-                else:
-                    for a in acts:
-                        m = re.fullmatch(r"(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9._~*/-]*)", str(a).strip())
-                        if not m:
-                            err.append(f"{ou}action « {a} » : MÉTHODE /chemin attendu ({', '.join(METHODES)} ; "
-                                       "chemin sans ? ni espace ; * = un segment, ** = plusieurs)")
-                        elif m.group(2) in ("/**", "/*"):
-                            err.append(f"{ou}action « {a} » : autoriser tous les chemins revient à ne rien filtrer — refusé")
-            n = texte("nom", f, ou)
-            if n and not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", n):
-                err.append(f"{ou}nom « {n} » : minuscules, chiffres, _ (l'agent recevra {n.upper()}_BASE_URL)")
-            vers = texte("vers", f, ou)
-            if vers:
-                u = urlsplit(vers)
-                if u.scheme != "https" or not u.hostname or u.path not in ("", "/") or u.port or u.query:
-                    err.append(f"{ou}vers « {vers} » : une adresse https://nom-de-domaine, sans chemin ni port")
-                elif re.fullmatch(r"[0-9.]+", u.hostname) or "*" in u.hostname:
-                    err.append(f"{ou}vers « {vers} » : un nom de domaine précis (pas d'adresse IP ni de *)")
-            auth = texte("authentification", f, ou)
-            if auth and auth != "cle-api":
-                err.append(f"{ou}authentification « {auth} » : seule « cle-api » est prise en charge pour l'instant")
-            var = texte("variable", f, ou)
-            if var and not re.fullmatch(r"[A-Z][A-Z0-9_]*", var):
-                err.append(f"{ou}variable « {var} » : nom de variable en MAJUSCULES (où l'agent lit sa clé)")
+            err.append(f"flux {i} : chaque flux est un bloc « - nom: … »")
+            continue
+        ou = f"flux {i} ({f.get('nom') or '?'}) : " if len(flux) > 1 else "flux : "
+        for c in sorted(set(f) - CHAMPS_FLUX):
+            err.append(f"{ou}champ inconnu « {c} »")
+        if "actions" in f:
+            acts = f["actions"]
+            if not isinstance(acts, list) or not acts:
+                err.append(f"{ou}« actions » : une liste d'au moins une action (ex. - POST /v1/chat/completions)")
+            else:
+                for a in acts:
+                    m = re.fullmatch(r"(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9._~*/-]*)", str(a).strip())
+                    if not m:
+                        err.append(f"{ou}action « {a} » : MÉTHODE /chemin attendu ({', '.join(METHODES)} ; "
+                                   "chemin sans ? ni espace ; * = un segment, ** = plusieurs)")
+                    elif m.group(2) in ("/**", "/*"):
+                        err.append(f"{ou}action « {a} » : autoriser tous les chemins revient à ne rien filtrer — refusé")
+        n = texte("nom", f, ou)
+        if n and not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", n):
+            err.append(f"{ou}nom « {n} » : minuscules, chiffres, _ (l'agent recevra {n.upper()}_BASE_URL)")
+        elif n == "llm_api_key":
+            err.append(f"{ou}nom « {n} » : réservé (ancien nom de fichier de clé), en choisir un autre")
+        vers = texte("vers", f, ou)
+        if vers:
+            u = urlsplit(vers)
+            if u.scheme != "https" or not u.hostname or u.path not in ("", "/") or u.port or u.query:
+                err.append(f"{ou}vers « {vers} » : une adresse https://nom-de-domaine, sans chemin ni port")
+            elif re.fullmatch(r"[0-9.]+", u.hostname) or "*" in u.hostname:
+                err.append(f"{ou}vers « {vers} » : un nom de domaine précis (pas d'adresse IP ni de *)")
+        auth = texte("authentification", f, ou)
+        if auth and auth != "cle-api":
+            err.append(f"{ou}authentification « {auth} » : seule « cle-api » est prise en charge pour l'instant")
+        var = texte("variable", f, ou)
+        if var and not re.fullmatch(r"[A-Z][A-Z0-9_]*", var):
+            err.append(f"{ou}variable « {var} » : nom de variable en MAJUSCULES (où l'agent lit sa clé)")
+        # Deux flux ne partagent ni leur nom (relais, clé), ni leur destination, ni leur variable
+        hote = urlsplit(vers).hostname if vers else None
+        for cle, val in (("nom", n), ("vers", hote), ("variable", var)):
+            if not val:
+                continue
+            if val in vus[cle]:
+                err.append(f"{ou}{cle} « {val} » : déjà pris par le flux {vus[cle][val]} (un flux par destination, "
+                           "chacun avec son propre nom et sa propre variable)")
+            else:
+                vus[cle][val] = i
+        if var and n and var == f"{n.upper()}_BASE_URL":
+            err.append(f"{ou}variable « {var} » : réservée au relais de nono, choisir un autre nom (ex. {n.upper()}_API_KEY)")
     return err
+
+
+def actions_de(f):
+    return [" ".join(str(a).split()) for a in f.get("actions") or []]
 
 
 def env(data, reseau):
     r = data["ressources"]
-    f = data["flux"][0]
+    f = data["flux"][0]          # flux principal (en général le LLM) : repris dans LLM_* pour les outils du kit
     hote = urlsplit(str(f["vers"])).hostname
     nom = str(data["agent"]).strip()
     restart = "unless-stopped" if str(data.get("permanent", "non")).strip().lower() == "oui" else "no"
@@ -155,9 +208,19 @@ def env(data, reseau):
         f'TMP_LIMIT="{str(r["tmp"]).strip()}"',
         f'RESTART_POLICY="{restart}"',
     ]
-    actions = [" ".join(str(a).split()) for a in f.get("actions") or []]
+    actions = actions_de(f)
     if actions:
         lignes.append(f'LLM_ACTIONS="{";".join(actions)}"')
+    # Tous les flux, dans l'ordre de la fiche (le 1er est le flux principal ci-dessus)
+    lignes.append(f'FLUX_NB="{len(data["flux"])}"')
+    for i, fx in enumerate(data["flux"], 1):
+        lignes.append(f'FLUX_{i}_NOM="{str(fx["nom"]).strip()}"')
+        lignes.append(f'FLUX_{i}_HOTE="{urlsplit(str(fx["vers"])).hostname}"')
+        lignes.append(f'FLUX_{i}_VARIABLE="{str(fx["variable"]).strip()}"')
+        lignes.append(f'FLUX_{i}_ACTIONS="{";".join(actions_de(fx))}"')
+    lecture = [str(c).strip().rstrip("/") for c in data.get("lecture") or []]
+    if lecture:
+        lignes.append(f'LECTURE="{";".join(lecture)}"')
     return "\n".join(lignes) + "\n"
 
 

@@ -10,7 +10,7 @@ Commande, dossiers et images : `has`. Documentation complète : le Guide et le T
 | `/etc/has/has.conf` | les réglages de la VM (mode test/prod, applis, versions) | **oui**, c'est là qu'on règle |
 | `/etc/has/apps/<appli>.yaml` | **la fiche** d'un agent (image, limites, flux, actions) | **oui**, c'est la seule entrée par agent |
 | `/etc/has/apps/<appli>.env` | la description d'une appli, **générée** depuis la fiche par `has generer` | non (on modifie la fiche) |
-| `/etc/has/secrets/<appli>/` | les clés | seulement via `sudo has cle <appli>` |
+| `/etc/has/secrets/<appli>/` | les clés, une par flux | seulement via `sudo has cle <appli> [flux]` |
 | `/var/lib/has/<appli>/` | données de l'appli + fichiers générés (profil nono) | non (le kit s'en occupe) |
 | `/var/log/has/` | journaux : déploiements, audit nono, rapports | lecture (SOC) |
 
@@ -39,7 +39,7 @@ sudo has installer [test|prod]      réglages, Docker, isolation, rotation des j
 GÉRER LES APPLIS
 sudo has generer <appli>            vérifier la fiche <appli>.yaml et générer sa description (réseau libre choisi)
 sudo has nouvelle-appli <nom>       sans fiche : créer une description à remplir à la main
-sudo has cle <appli>                déposer la clé du LLM (saisie masquée)
+sudo has cle <appli> [flux]         déposer les clés d'API, une par flux (saisie masquée)
 sudo has deployer [appli…]          image, pare-feu, lancement (30, 40, 50)
 sudo has demarrer|arreter <appli>   démarrer / arrêter une appli permanente
 sudo has retirer <appli>            retirer une appli (garde réglages, clé, données, journaux)

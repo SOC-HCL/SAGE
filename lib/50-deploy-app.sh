@@ -15,23 +15,26 @@ preparer_dossiers
 rendre_profil
 ok "profil nono à jour : $GENERE/nono-profile.json"
 
-# --- La clé d'API du flux de l'agent (jamais affichée, jamais dans le kit). Pour mettre une vraie clé : sudo has cle <appli>
-if [ ! -s "$CLE_FICHIER" ]; then
-  if [ "$MODE" = "test" ]; then
-    printf '%s' "$CLE_DEMO" > "$CLE_FICHIER"
-    avert "pas de clé : clé de DÉMO générée (mode test). Vraie clé : sudo has cle $APP_NOM"
-  else
-    erreur "clé absente pour $APP_NOM (mode prod) : la déposer avec « sudo has cle $APP_NOM »"
-  fi
-fi
-if cle_est_demo; then
-  [ "$MODE" = "test" ] || erreur "clé de démo refusée en mode prod : « sudo has cle $APP_NOM »"
-  avert "clé de démo : l'appel réel au LLM sera refusé par le LLM (signalé en INFO dans la démo), le reste est valable"
-fi
+# --- Les clés d'API, une par flux (jamais affichées, jamais dans le kit). Vraie clé : sudo has cle <appli> [<flux>]
 U="$(uid_hote)"
-chown "$U:$U" "$CLE_FICHIER"
-chmod 400 "$CLE_FICHIER"
-ok "clé présente ($(wc -c < "$CLE_FICHIER") caractères) : $CLE_FICHIER, propriétaire uid $U sur la VM (= uid $APP_UID dans la cage), droits 400"
+for ((i = 1; i <= FLUX_NB; i++)); do
+  F="$(cle_fichier "$i")"; N="$(cle_nom "$i")"
+  if [ ! -s "$F" ]; then
+    if [ "$MODE" = "test" ]; then
+      printf '%s' "$CLE_DEMO" > "$F"
+      avert "flux $N : pas de clé, clé de DÉMO générée (mode test). Vraie clé : sudo has cle $APP_NOM $N"
+    else
+      erreur "flux $N : clé absente (mode prod) : la déposer avec « sudo has cle $APP_NOM $N »"
+    fi
+  fi
+  if cle_demo "$F"; then
+    [ "$MODE" = "test" ] || erreur "flux $N : clé de démo refusée en mode prod : « sudo has cle $APP_NOM $N »"
+    avert "flux $N : clé de démo, l'appel réel sera refusé par le serveur (signalé en INFO), le reste est valable"
+  fi
+  chown "$U:$U" "$F"
+  chmod 400 "$F"
+  ok "flux $N : clé présente ($(wc -c < "$F") caractères) : $F, propriétaire uid $U sur la VM (= uid $APP_UID dans la cage), droits 400"
+done
 
 # --- Image (sortie détaillée de la construction dans un fichier journal)
 DETAIL="$(journal_detail 50)"

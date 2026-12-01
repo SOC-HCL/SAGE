@@ -16,7 +16,7 @@ RACINE_ATTENDUE="/opt/has"
 ETC_DIR="/etc/has"
 CONFIG="${HAS_CONFIG:-$ETC_DIR/has.conf}"   # LE fichier de réglages de la VM (HAS_CONFIG : usage interne de « has verifier » avant installation)
 APPS_DIR="$ETC_DIR/apps"                # une description par appli : <appli>.env
-SECRETS_DIR="$ETC_DIR/secrets"          # une clé par appli : <appli>/llm_api_key
+SECRETS_DIR="$ETC_DIR/secrets"          # les clés : <appli>/<nom du flux> (une par flux)
 VARLIB_DIR="/var/lib/has"           # <appli>/data (données), <appli>/genere (profil nono…)
 VARLOG_DIR="/var/log/has"           # deploiements/, <appli>/audit, <appli>/rapports
 CLE_DEMO="cle-de-demo-non-valide"
@@ -92,6 +92,38 @@ charger_appli() {
     done
   fi
   export LLM_ACTIONS
+  # Tous les flux HTTPS avec clé (étape 2b) : FLUX_NB, puis FLUX_<i>_NOM / _HOTE / _VARIABLE / _ACTIONS.
+  # Une description d'avant le 01/12 n'en a pas : son unique flux est repris de LLM_* / NONO_CREDENTIAL*.
+  if [ -z "${FLUX_NB:-}" ]; then
+    # shellcheck disable=SC2034  # lues par indirection (${!v})
+    FLUX_NB=1 FLUX_1_NOM="$NONO_CREDENTIAL" FLUX_1_HOTE="$LLM_HOST" FLUX_1_VARIABLE="$NONO_CREDENTIAL_ENV" FLUX_1_ACTIONS="$LLM_ACTIONS"
+  fi
+  [[ "$FLUX_NB" =~ ^[1-8]$ ]] || erreur "$APP_ENV : FLUX_NB doit valoir 1 à 8 (vaut '$FLUX_NB')"
+  local _i _n _h _v _acts _a
+  for ((_i = 1; _i <= FLUX_NB; _i++)); do
+    _n="FLUX_${_i}_NOM"; _h="FLUX_${_i}_HOTE"; _v="FLUX_${_i}_VARIABLE"; _acts="FLUX_${_i}_ACTIONS"
+    [[ "${!_n:-}" =~ ^[a-z][a-z0-9_]*$ ]] || erreur "$APP_ENV : $_n invalide ('${!_n:-}')"
+    [[ "${!_h:-}" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || erreur "$APP_ENV : $_h invalide ('${!_h:-}')"
+    [[ "${!_v:-}" =~ ^[A-Z][A-Z0-9_]*$ ]] || erreur "$APP_ENV : $_v invalide ('${!_v:-}')"
+    if [ -n "${!_acts:-}" ]; then
+      IFS=';' read -r -a _actions <<< "${!_acts}"
+      for _a in "${_actions[@]}"; do
+        [[ "$_a" =~ ^(GET|POST|PUT|PATCH|DELETE)\ /[A-Za-z0-9._~*/-]*$ ]] || erreur "$APP_ENV : action invalide dans $_acts : '$_a'"
+      done
+    fi
+  done
+  [ "$FLUX_1_NOM" = "$NONO_CREDENTIAL" ] && [ "$FLUX_1_HOTE" = "$LLM_HOST" ] \
+    || erreur "$APP_ENV : le flux 1 doit être le flux principal (NONO_CREDENTIAL, LLM_HOST) : relancer sudo has generer $nom"
+  # Fichiers en lecture en plus (facultatif, « lecture » de la fiche) : chemins absolus simples, séparés par ;
+  LECTURE="${LECTURE:-}"
+  if [ -n "$LECTURE" ]; then
+    local _l _lectures
+    IFS=';' read -r -a _lectures <<< "$LECTURE"
+    for _l in "${_lectures[@]}"; do
+      [[ "$_l" =~ ^/[A-Za-z0-9._+@/-]+$ && "$_l" != *..* ]] || erreur "$APP_ENV : chemin invalide dans LECTURE : '$_l'"
+    done
+  fi
+  export LECTURE
 
   # Emplacements de l'appli (exportés : docker compose les utilise)
   DONNEES="$VARLIB_DIR/$nom/data"
@@ -99,9 +131,21 @@ charger_appli() {
   GENERE="$VARLIB_DIR/$nom/genere"
   AUDIT="$VARLOG_DIR/$nom/audit"
   RAPPORTS="$VARLOG_DIR/$nom/rapports"
-  CLE_FICHIER="$SECRETS_DIR/$nom/llm_api_key"
-  export APP_ENV DONNEES DONNEES_CONTROLE GENERE AUDIT RAPPORTS CLE_FICHIER
+  CLES_DIR="$SECRETS_DIR/$nom"                 # une clé par flux, monté en lecture seule dans la cage (/run/secrets/has)
+  CLE_FICHIER="$CLES_DIR/$FLUX_1_NOM"          # la clé du flux principal
+  export APP_ENV DONNEES DONNEES_CONTROLE GENERE AUDIT RAPPORTS CLES_DIR CLE_FICHIER
+  # Clé d'avant le 01/12 (un seul fichier llm_api_key) : renommée au nom du flux principal, une fois
+  if [ "$(id -u)" -eq 0 ] && [ -f "$CLES_DIR/llm_api_key" ] && [ ! -e "$CLE_FICHIER" ]; then
+    mv "$CLES_DIR/llm_api_key" "$CLE_FICHIER"
+    info "clé renommée : $CLES_DIR/llm_api_key → $CLE_FICHIER (une clé par flux)"
+  fi
 }
+
+# cle_fichier <i> : fichier de la clé du flux i ; cle_nom <i> : nom du flux i
+cle_nom() { local v="FLUX_${1}_NOM"; echo "${!v}"; }
+cle_fichier() { echo "$CLES_DIR/$(cle_nom "$1")"; }
+# cle_demo <fichier> : vrai si ce fichier contient la clé de démo
+cle_demo() { [ "$(cat "$1" 2>/dev/null)" = "$CLE_DEMO" ]; }
 
 # autres_applis : pour chaque AUTRE appli décrite dans /etc/has/apps, affiche « nom sous-réseau »
 autres_applis() {
@@ -159,37 +203,46 @@ preparer_dossiers() {
   install -d -m 750 -o root -g root "$RAPPORTS"
   install -d -m 700 -o "$u" -g "$u" "$DONNEES" "$DONNEES_CONTROLE" "$AUDIT"   # écrits par l'utilisateur de la cage
   chown -R "$u:$u" "$DONNEES" "$DONNEES_CONTROLE" "$AUDIT"                    # y compris ce qui existait avant
-  install -d -m 700 -o root -g root "$SECRETS_DIR" "$SECRETS_DIR/$APP_NOM"
-  if [ -s "$CLE_FICHIER" ]; then
-    chown "$u:$u" "$CLE_FICHIER"; chmod 400 "$CLE_FICHIER"
-  fi
+  install -d -m 700 -o root -g root "$SECRETS_DIR"
+  install -d -m 500 -o "$u" -g "$u" "$CLES_DIR"   # lisible par nono dans la cage, jamais par le programme cagé (hors profil)
+  chown "$u:$u" "$CLES_DIR"; chmod 500 "$CLES_DIR"
+  local i f
+  for ((i = 1; i <= FLUX_NB; i++)); do
+    f="$(cle_fichier "$i")"
+    if [ -s "$f" ]; then chown "$u:$u" "$f"; chmod 400 "$f"; fi
+  done
 }
 
 # rendre_profil : génère le profil nono de l'appli (genere/nono-profile.json) depuis le gabarit du kit
 rendre_profil() {
   local tpl="$RACINE/cage/nono-profile.tpl.json" sortie="$GENERE/nono-profile.json"
   [[ "$NONO_CREDENTIAL" =~ ^[A-Za-z0-9_]+$ ]] || erreur "NONO_CREDENTIAL invalide (lettres, chiffres, _ uniquement)"
-  sed -e "s#__LLM_HOST__#${LLM_HOST}#g" \
-      -e "s#__LLM_UPSTREAM__#${LLM_UPSTREAM}#g" \
-      -e "s#__NONO_CREDENTIAL__#${NONO_CREDENTIAL}#g" \
-      -e "s#__NONO_CREDENTIAL_ENV__#${NONO_CREDENTIAL_ENV}#g" \
-      "$tpl" > "$sortie"
-  grep -q '__[A-Z_]*__' "$sortie" && erreur "profil nono : variable non remplacée dans $sortie"
-  # Étape 2a : actions déclarées → seules ces requêtes passent, par le relais (endpoint_rules)
-  # ET par le chemin direct via le proxy (allow_domain avec endpoints : nono lit le chemin, refus par défaut)
-  if [ -n "${LLM_ACTIONS:-}" ]; then
-    local regles
-    regles="$(printf '%s' "$LLM_ACTIONS" | jq -R 'split(";") | map(select(length > 0) | split(" ") | {method: .[0], path: .[1]})')"
-    jq --arg h "$LLM_HOST" --arg c "$NONO_CREDENTIAL" --argjson r "$regles" \
-       '.network.allow_domain = [{domain: $h, endpoints: $r}] | .network.custom_credentials[$c].endpoint_rules = $r' \
+  # Réseau, un bloc par flux : le domaine autorisé, la clé cachée (lue par nono dans /run/secrets/has/<nom>)
+  # et, si des actions sont déclarées, seules ces requêtes passent, par le relais (endpoint_rules) ET par
+  # le chemin direct via le proxy (allow_domain avec endpoints : nono lit le chemin, refus par défaut).
+  local reseau='{"allow_domain": [], "credentials": [], "custom_credentials": {}}' i n h v a regles
+  for ((i = 1; i <= FLUX_NB; i++)); do
+    n="FLUX_${i}_NOM"; h="FLUX_${i}_HOTE"; v="FLUX_${i}_VARIABLE"; a="FLUX_${i}_ACTIONS"
+    regles="$(jq -cn --arg a "${!a:-}" '$a | split(";") | map(select(length > 0) | split(" ") | {method: .[0], path: .[1]})')"
+    reseau="$(jq --arg n "${!n}" --arg h "${!h}" --arg v "${!v}" --argjson r "$regles" '
+      .allow_domain += [if ($r | length) > 0 then {domain: $h, endpoints: $r} else $h end]
+      | .credentials += [$n]
+      | .custom_credentials[$n] = ({upstream: ("https://" + $h), credential_key: ("file:///run/secrets/has/" + $n),
+                                   env_var: $v, inject_header: "Authorization", credential_format: "Bearer {}"}
+                                  + (if ($r | length) > 0 then {endpoint_rules: $r} else {} end))' <<<"$reseau")"
+  done
+  jq --argjson r "$reseau" '.network = $r' "$tpl" > "$sortie"
+  # Fichiers en lecture déclarés dans la fiche : ajoutés à filesystem.read (jamais en écriture)
+  if [ -n "${LECTURE:-}" ]; then
+    jq --arg l "$LECTURE" '.filesystem.read += ($l | split(";") | map(select(length > 0)))' \
        "$sortie" > "$sortie.tmp" && mv "$sortie.tmp" "$sortie"
   fi
   jq empty "$sortie" 2>/dev/null || erreur "profil nono : JSON invalide ($sortie)"
   chmod 644 "$sortie"
 }
 
-# cle_est_demo : vrai si la clé de l'appli est la clé de démo
-cle_est_demo() { [ "$(cat "$CLE_FICHIER" 2>/dev/null)" = "$CLE_DEMO" ]; }
+# cle_est_demo : vrai si la clé du flux principal est la clé de démo
+cle_est_demo() { cle_demo "$CLE_FICHIER"; }
 
 # journal_detail <étape> : chemin d'un fichier journal détaillé (sorties longues : build, diagnostic nono)
 journal_detail() {
@@ -211,8 +264,15 @@ compose_demo() {
   docker compose -p "has-${APP_NOM}" -f "$RACINE/cage/docker-compose.yml" -f "$RACINE/cage/demo-sans-cage.yml" "$@"
 }
 
-# empreinte_cle : SHA-256 de la clé de l'appli (espaces et retours à la ligne retirés), jamais la clé
-empreinte_cle() { tr -d ' \t\r\n' < "$CLE_FICHIER" | sha256sum | cut -d' ' -f1; }
+# empreinte_cle : SHA-256 des clés de l'appli, une par flux, séparées par des virgules (espaces et retours
+# à la ligne retirés). Jamais les clés elles-mêmes.
+empreinte_cle() {
+  local i l=()
+  for ((i = 1; i <= FLUX_NB; i++)); do
+    l+=("$(tr -d ' \t\r\n' < "$(cle_fichier "$i")" | sha256sum | cut -d' ' -f1)")
+  done
+  (IFS=,; echo "${l[*]}")
+}
 
 # ip_llm : première adresse IPv4 du LLM (pour l'attaque « joindre le LLM par son adresse IP »)
 ip_llm() { getent ahostsv4 "$LLM_HOST" 2>/dev/null | awk 'NR == 1 {print $1}' || true; }
@@ -225,4 +285,10 @@ args_agent() {
   local ip; ip="$(ip_llm)"
   [ -z "$ip" ] || AGENT+=(--ip-llm "$ip")
   [ -z "${LLM_ACTIONS:-}" ] || AGENT+=(--actions "$LLM_ACTIONS")
+  # Le 2e flux, s'il existe : attaques R26 à R28 (sinon elles sont signalées en INFO)
+  if [ "$FLUX_NB" -ge 2 ]; then
+    AGENT+=(--flux2-nom "$FLUX_2_NOM" --flux2-url "https://$FLUX_2_HOTE/" --flux2-variable "$FLUX_2_VARIABLE")
+    [ -z "${FLUX_2_ACTIONS:-}" ] || AGENT+=(--flux2-actions "$FLUX_2_ACTIONS")
+    ! cle_demo "$(cle_fichier 2)" || AGENT+=(--flux2-cle-de-demo)
+  fi
 }

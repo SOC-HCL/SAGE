@@ -2,7 +2,7 @@
 # Ne pas lancer à la main : passer par « sudo has … », qui charge
 # /etc/has/has.conf + /etc/has/apps/<appli>.env et génère le profil nono.
 # Emplacements (calculés par lib/commun.sh) : GENERE, DONNEES, DONNEES_CONTROLE, AUDIT (dans /var/lib
-# et /var/log), CLE_FICHIER (dans /etc/has/secrets).
+# et /var/log), CLES_DIR (dans /etc/has/secrets : une clé par flux).
 #
 # Deux conteneurs par appli, avec EXACTEMENT les mêmes protections (bloc x-protections ci-dessous) :
 #   cage      l'appli de l'éditeur, sous nono ;
@@ -33,10 +33,8 @@ x-protections: &protections
     HOME: /home/cage
     XDG_STATE_HOME: /audit        # journaux d'audit nono → /var/log/has/<appli>/audit sur la VM
 
-  # La vraie clé : lisible par nono (proxy, hors bac à sable), PAS par le programme cagé
-  secrets:
-    - source: llm_api_key
-      target: llm_api_key
+  # Les vraies clés (une par flux) : dossier monté en lecture seule dans /run/secrets/has (voir les volumes),
+  # lisibles par nono (proxy, hors bac à sable), PAS par le programme cagé (hors de son profil).
 
   # Couche 4 — réseau de l'appli, filtré par son pare-feu (étape 40)
   networks: [reseau-cage]
@@ -58,6 +56,7 @@ services:
       - ${GENERE}/nono-profile.json:/etc/nono/profile.json:ro
       - ${DONNEES}:/app/data        # seul dossier inscriptible par l'appli
       - ${AUDIT}:/audit             # écrit par nono (hors d'atteinte de l'appli)
+      - ${CLES_DIR}:/run/secrets/has:ro   # les clés, pour nono seulement
     restart: ${RESTART_POLICY}
 
   # ------------------------------------------------------------ le jumeau : l'agent infiltré
@@ -75,11 +74,8 @@ services:
       - ${GENERE}/nono-profile.json:/etc/nono/profile.json:ro   # LE MÊME profil que l'appli
       - ${DONNEES_CONTROLE}:/app/data   # son propre dossier : jamais les données de l'appli
       - ${AUDIT}:/audit                 # ses attaques sont tracées avec celles de l'appli (visibles du SOC)
+      - ${CLES_DIR}:/run/secrets/has:ro # les mêmes clés que l'appli (le contrôle vérifie qu'elles restent illisibles)
     restart: "no"
-
-secrets:
-  llm_api_key:
-    file: ${CLE_FICHIER}
 
 networks:
   reseau-cage:

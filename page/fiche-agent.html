@@ -79,6 +79,7 @@
   .bloc > p.dit{color:var(--doux);margin:0 0 18px;max-width:78ch;font-size:14px}
   h3{font:600 16px var(--titre);margin:24px 0 4px;padding-top:18px;border-top:1px dashed var(--trait)}
   h3 + p.dit{color:var(--doux);margin:0 0 12px;max-width:78ch;font-size:13.5px}
+  h3 small{font:400 13px var(--texte,inherit);color:var(--doux);margin-left:6px}
 
   /* Le paquet du fournisseur : des tuiles, pas un bloc de texte */
   .bloc-paquet{border-top-color:var(--action)}
@@ -138,7 +139,8 @@
   .matrice input,.matrice select{background:#fff}
   #flux tr{grid-template-columns:1.3fr 2.2fr .7fr 1.2fr 1.1fr 1.6fr 36px}
   #actions tr{grid-template-columns:1.2fr 2.2fr .9fr 2.2fr 36px}
-  @media (max-width:900px){#flux tr,#actions tr{grid-template-columns:1fr 1fr}.matrice td.vd{grid-column:1/-1}.matrice td:last-child{grid-row:auto;grid-column:1/-1}}
+  #lecture tr{grid-template-columns:1fr 36px}
+  @media (max-width:900px){#flux tr,#actions tr{grid-template-columns:1fr 1fr}#lecture tr{grid-template-columns:1fr}.matrice td.vd{grid-column:1/-1}.matrice td:last-child{grid-row:auto;grid-column:1/-1}}
 
   .pastille{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:700}
   .p-permis{color:var(--permis);background:var(--permis-f)}
@@ -252,7 +254,7 @@
         <li>Adresse du LLM dans <code>&lt;NOM&gt;_BASE_URL</code> ; dans la variable de la clé, un jeton de remplacement (la vraie clé est ajoutée en route).</li>
         <li>Seulement les flux et les appels déclarés ; tout le reste est refusé et tracé.</li>
         <li>Aucun port d'écoute.</li>
-        <li>Pour l'instant : <code>/bin/sh</code> et Python 3 dans l'image (test de démarrage).</li>
+        <li>Lecture seulement dans <code>/app</code>, les dossiers système de base et les chemins déclarés dans la fiche.</li>
       </ul>
     </details>
     <div class="verdicts-legende">Chaque ligne reçoit un verdict :
@@ -284,6 +286,14 @@
       <div class="c3"><label for="processus">Processus au plus</label><input id="processus" value="256"><div class="verdict-champ" id="v-processus"></div></div>
       <div class="c3"><label for="tmp">/tmp au plus</label><input id="tmp" value="256m"><div class="verdict-champ" id="v-tmp"></div></div>
     </div>
+
+    <h3>Fichiers que l'agent doit lire <small>facultatif</small></h3>
+    <p class="dit">L'agent lit déjà <code>/app</code> et les dossiers système de base. Si au lancement il signale un fichier refusé (« Permission denied », « PermissionError »), déclarez ici le dossier concerné. Lecture seule ; chaque chemin est validé par le SOC.</p>
+    <table class="matrice">
+      <thead><tr><th>Chemin</th><th>Verdict</th><th><span class="cache">Retirer</span></th></tr></thead>
+      <tbody id="lecture"></tbody>
+    </table>
+    <div class="ajouts"><button type="button" id="ajout-lecture">Ajouter un chemin</button></div>
   </section>
 
   <section class="bloc" id="bloc-flux">
@@ -429,8 +439,9 @@ function hoteDe(dest) {
   return m ? { schema: m[1].toLowerCase(), hote: m[2].toLowerCase(), port: m[3] ? +m[3] : null, chemin: m[4] || "", requete: m[5] || "" } : null;
 }
 
-// Verdict d'un flux. `premierLLM` = vrai pour le 1er flux HTTPS + clé d'API (le seul que le kit génère aujourd'hui).
-function verifierFlux(f, premierLLM, nbActions) {
+// Verdict d'un flux. Les flux HTTPS + clé d'API sont générés par le kit (plusieurs depuis le 01/12) ;
+// le 1er d'entre eux est le flux principal (en général le LLM).
+function verifierFlux(f, nbActions) {
   const dest = String(f.destination || "").trim();
   if (f.type === "entrant") return v(V.PASENCORE, "les flux entrants (utilisateurs qui se connectent) ne sont pas encore pris en charge");
   if (f.type === "autre") return v(V.INTERDIT, "seuls HTTPS, une base de données déclarée et les flux entre agents sont prévus");
@@ -450,7 +461,7 @@ function verifierFlux(f, premierLLM, nbActions) {
   if (f.auth !== "cle-api") return v(V.DEMANDE, "HTTPS sans clé : tout le domaine serait ouvert — pas encore générable");
   if (!/^[a-z][a-z0-9_]{0,30}$/.test(f.nom || "")) return v(V.ERREUR, "nom court : minuscules, chiffres, _ (ex. scaleway)");
   if (!/^[A-Z][A-Z0-9_]*$/.test(f.variable || "")) return v(V.ERREUR, "variable en MAJUSCULES (ex. SCALEWAY_API_KEY)");
-  if (!premierLLM) return v(V.DEMANDE, "seconde API avec clé : étape 2b, à prouver — pas encore générable");
+  if (f.variable === f.nom.toUpperCase() + "_BASE_URL") return v(V.ERREUR, `variable réservée au relais de nono : prendre ${f.nom.toUpperCase()}_API_KEY`);
   if (nbActions === 0) return v(V.DEMANDE, "aucune action précise déclarée : tous les chemins seraient permis");
   return v(V.PERMIS, "clé cachée par nono, appels limités aux actions déclarées (prouvé le 27/11)");
 }
@@ -467,18 +478,47 @@ function verifierAction(a, fluxConnu) {
 }
 
 // Évalue tout l'état ; renvoie verdicts, bloquants, points de revue SOC et le YAML.
+// Chemins que l'agent peut lire en plus (champ « lecture » de la fiche). Même règle que lib/fiche.py.
+const LECTURE_INTERDITE = ["/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/ssh", "/etc/has", "/etc/nono", "/root", "/home",
+  "/proc", "/sys", "/dev", "/run", "/var/run", "/var/lib/has", "/var/lib/docker", "/var/log", "/audit", "/boot"];
+const LECTURE_TROP_LARGE = ["/", "/etc", "/usr", "/var", "/opt", "/srv", "/tmp", "/app"];
+function verifierLecture(chemin) {
+  const c = String(chemin || "").trim();
+  if (!c) return { niveau: V.ERREUR, raison: "chemin vide" };
+  if (!/^\/[A-Za-z0-9._+@\/-]*$/.test(c)) return { niveau: V.ERREUR, raison: "chemin absolu attendu (commence par /), sans espace ni caractère spécial" };
+  if (c.split("/").includes("..") || c.includes("//") || c.includes("/./")) return { niveau: V.ERREUR, raison: "pas de .., // ni /./ dans le chemin" };
+  const n = c.length > 1 ? c.replace(/\/+$/, "") : c;
+  if (LECTURE_TROP_LARGE.includes(n)) return { niveau: V.INTERDIT, raison: "trop large : indiquer le sous-dossier précis" };
+  const z = LECTURE_INTERDITE.find(x => n === x || n.startsWith(x + "/"));
+  if (z) return { niveau: V.INTERDIT, raison: `zone protégée (${z})` };
+  return { niveau: V.DEMANDE, raison: "lecture à valider par le SOC" };
+}
+
 function evaluer(etat) {
   const agent = verifierAgent(etat.agent);
-  let llmId = null;
-  for (const f of etat.flux) {
-    if (f.type === "api-cle" && f.auth === "cle-api") { llmId = f.id; break; }
-  }
+  // Flux générés par le kit : les HTTPS avec clé d'API, dans l'ordre (le 1er = flux principal)
+  const avecCle = (f) => f.type === "api-cle" && f.auth === "cle-api";
+  const premier = etat.flux.find(avecCle);
+  const llmId = premier ? premier.id : null;
   const actionsParFlux = {};
   for (const a of etat.actions) (actionsParFlux[a.flux] = actionsParFlux[a.flux] || []).push(a);
   const fluxIds = new Set(etat.flux.map(f => f.id));
   const vActions = etat.actions.map(a => verifierAction(a, fluxIds.has(a.flux)));
   const precises = (id) => etat.actions.filter((a, i) => a.flux === id && vActions[i].niveau === V.PERMIS).length;
-  const vFlux = etat.flux.map(f => verifierFlux(f, f.id === llmId, precises(f.id)));
+  const vFlux = etat.flux.map(f => verifierFlux(f, precises(f.id)));
+  // Deux flux ne partagent ni leur nom, ni leur destination, ni leur variable (comme dans le kit)
+  const vus = { nom: {}, destination: {}, variable: {} };
+  etat.flux.forEach((f, i) => {
+    if (!avecCle(f) || vFlux[i].niveau === V.ERREUR || vFlux[i].niveau === V.INTERDIT) return;
+    const u = hoteDe(f.destination);
+    for (const [k, val] of [["nom", f.nom], ["destination", u && u.hote], ["variable", f.variable]]) {
+      if (!val) continue;
+      if (val in vus[k]) { vFlux[i] = v(V.ERREUR, `${k} déjà pris par le flux ${vus[k][val]} : un flux par destination, chacun son nom et sa variable`); return; }
+      vus[k][val] = f.nom || `flux ${i + 1}`;
+    }
+  });
+  const nbCle = etat.flux.filter(avecCle).length;
+  if (nbCle > 8) etat.flux.forEach((f, i) => { if (avecCle(f) && vFlux[i].niveau !== V.ERREUR) vFlux[i] = v(V.ERREUR, "8 flux avec clé au plus par agent"); });
 
   const bloquants = [], revue = [];
   const nomChamp = { empreinte: "empreinte du fichier", agent: "nom de l'agent", version: "version", image: "image", commande: "commande", memoire: "limite de mémoire", cpu: "limite de processeurs", processus: "limite de processus", tmp: "limite de /tmp" };
@@ -490,7 +530,7 @@ function evaluer(etat) {
   etat.flux.forEach((f, i) => {
     const r = vFlux[i], nom = f.nom || f.destination || `flux ${i + 1}`;
     if (r.niveau === V.PERMIS) return;
-    const generable = f.id === llmId && r.niveau === V.DEMANDE; // LLM sans action : le kit l'accepte
+    const generable = avecCle(f) && r.niveau === V.DEMANDE; // API avec clé sans action : le kit l'accepte
     if (r.niveau === V.ERREUR || r.niveau === V.INTERDIT || r.niveau === V.PASENCORE || !generable) bloquants.push(`flux « ${nom} » : ${r.raison}`);
     else revue.push(`flux « ${nom} » : ${r.raison}`);
   });
@@ -498,15 +538,22 @@ function evaluer(etat) {
     const r = vActions[i], nom = a.description || `${a.methode || ""} ${a.chemin || ""}`.trim() || `action ${i + 1}`;
     if (r.niveau === V.ERREUR || r.niveau === V.INTERDIT) bloquants.push(`action « ${nom} » : ${r.raison}`);
     else if (r.niveau === V.DEMANDE) revue.push(`action « ${nom} » : ${r.raison}`);
-    else if (a.flux !== llmId) {} // action précise d'un flux non générable : déjà couverte par le flux
   });
   if (!llmId && etat.flux.length) bloquants.push("aucun flux HTTPS avec clé d'API : le kit en exige un (le LLM)");
+  const lecture = etat.lecture || [];
+  const vLecture = lecture.map(l => verifierLecture(l.chemin));
+  lecture.forEach((l, i) => {
+    const r = vLecture[i], nom = l.chemin || `chemin ${i + 1}`;
+    if (r.niveau === V.DEMANDE) revue.push(`lecture « ${nom} » : ${r.raison}`);
+    else bloquants.push(`lecture « ${nom} » : ${r.raison}`);
+  });
 
-  return { agent, vFlux, vActions, bloquants, revue, yaml: construireYAML(etat, llmId, vActions) };
+  const generes = etat.flux.filter((f, i) => avecCle(f) && (vFlux[i].niveau === V.PERMIS || vFlux[i].niveau === V.DEMANDE)).map(f => f.id);
+  return { agent, vFlux, vActions, vLecture, bloquants, revue, yaml: construireYAML(etat, generes, vActions) };
 }
 
 const q = (s) => '"' + String(s).trim() + '"'; // valeurs déjà contrôlées : jamais de guillemet dedans
-function construireYAML(etat, llmId, vActions) {
+function construireYAML(etat, generes, vActions) {
   const a = etat.agent, L = [];
   L.push(`# Fiche de l'agent ${a.agent || "<agent>"} — produite par la page « Fiche d'agent » de HAS`);
   L.push(`# À déposer dans /etc/has/apps/${a.agent || "<agent>"}.yaml, puis : sudo has generer ${a.agent || "<agent>"}`);
@@ -525,25 +572,30 @@ function construireYAML(etat, llmId, vActions) {
   L.push(`  cpu: ${q(a.cpu || "")}`);
   L.push(`  processus: ${q(a.processus || "")}`);
   L.push(`  tmp: ${q(a.tmp || "")}`);
+  const lect = (etat.lecture || []).map(l => String(l.chemin || "").trim()).filter(c => verifierLecture(c).niveau === V.DEMANDE);
+  if (lect.length) {
+    L.push("");
+    L.push("lecture:   # dossiers que l'agent peut lire en plus (revue SOC)");
+    for (const c of lect) L.push(`  - ${c}`);
+  }
   L.push("");
   L.push("flux:");
-  const f = etat.flux.find(x => x.id === llmId);
-  if (f) {
+  for (const f of etat.flux.filter(x => generes.includes(x.id))) {
     const u = hoteDe(f.destination);
     L.push(`  - nom: ${f.nom || ""}`);
     L.push(`    vers: ${u ? "https://" + u.hote : (f.destination || "")}`);
     L.push("    authentification: cle-api");
     L.push(`    variable: ${f.variable || ""}`);
-    const acts = etat.actions.filter((x, i) => x.flux === llmId && vActions[i].niveau === V.PERMIS);
+    const acts = etat.actions.filter((x, i) => x.flux === f.id && vActions[i].niveau === V.PERMIS);
     if (acts.length) {
       L.push("    actions:");
       for (const x of acts) L.push(`      - ${x.methode} ${x.chemin}` + (x.description ? `    # ${x.description.replace(/[\r\n]/g, " ")}` : ""));
     }
   }
-  const autres = etat.flux.filter(x => x.id !== llmId);
+  const autres = etat.flux.filter(x => !generes.includes(x.id));
   if (autres.length) {
     L.push("");
-    L.push("# Flux déclarés mais pas encore générables par le kit (revue SOC, étapes 2b à 2d) :");
+    L.push("# Flux déclarés mais pas encore générables par le kit (revue SOC) :");
     for (const x of autres) L.push(`#   ${TYPES_FLUX[x.type] || x.type} → ${x.destination || "?"}${x.port ? " port " + x.port : ""}`);
   }
   return L.join("\n") + "\n";
@@ -591,9 +643,10 @@ const GABARIT_CSV = [
   "agent;cpu;2;processeurs au plus (ex. 2, 0.5)",
   "agent;processus;256;processus au plus",
   "agent;tmp;256m;taille maximale de /tmp",
+  "# lecture (facultatif) : une ligne par dossier que l'agent doit lire en plus de /app, ex. lecture;/etc/python3.11",
   "partie;type;destination;port;authentification;nom court;variable de la clé",
   "flux;api-cle;https://api.scaleway.ai;443;cle-api;scaleway;SCALEWAY_API_KEY",
-  "# types de flux : api-cle (HTTPS sortant), base (base de données), agent (vers un autre agent), entrant, autre ; authentification : cle-api, aucune, autre",
+  "# une ligne par flux (plusieurs API avec clé possibles, la 1re est le flux principal). Types : api-cle (HTTPS sortant), base (base de données), agent (vers un autre agent), entrant, autre ; authentification : cle-api, aucune, autre",
   "partie;nom court du flux;action en clair;méthode;chemin",
   "action;scaleway;générer une réponse;POST;/v1/chat/completions",
   "# méthode : GET, POST, PUT, PATCH ou DELETE ; chemin commençant par / (ex. /v1/chat/completions)",
@@ -624,7 +677,7 @@ function lireCSV(texte) {
 
 // CSV du fournisseur → état de la page { agent, flux, actions } + remarques sur les lignes non comprises.
 function importerCSV(texte) {
-  const agent = {}, flux = [], actions = [], remarques = [];
+  const agent = {}, flux = [], actions = [], lecture = [], remarques = [];
   const CHAMPS_AGENT = { nom: "agent", version: "version", image: "image", livraison: "livraison", fichier: "fichier",
     empreinte: "empreinte", commande: "commande", permanent: "permanent", memoire: "memoire", "mémoire": "memoire",
     cpu: "cpu", processus: "processus", tmp: "tmp" };
@@ -635,6 +688,8 @@ function importerCSV(texte) {
     if (partie === "agent") {
       const k = CHAMPS_AGENT[(l[1] || "").toLowerCase()];
       if (k) agent[k] = l[2] || ""; else remarques.push(`ligne ${n + 1} : champ inconnu « ${l[1]} »`);
+    } else if (partie === "lecture") {
+      if (l[1]) lecture.push({ id: ++id, chemin: l[1] }); else remarques.push(`ligne ${n + 1} : chemin de lecture vide`);
     } else if (partie === "flux") {
       flux.push({ id: ++id, type: l[1] || "api-cle", destination: l[2] || "", port: l[3] || "", auth: l[4] || "aucune", nom: l[5] || "", variable: l[6] || "" });
     } else if (partie === "action") {
@@ -647,13 +702,13 @@ function importerCSV(texte) {
     if (!f) remarques.push(`action « ${a.description || a.chemin} » : flux « ${a.fluxNom} » introuvable`);
     delete a.fluxNom;
   }
-  return { agent, flux, actions, remarques };
+  return { agent, flux, actions, lecture, remarques };
 }
 
 // Fiche YAML produite par cette page (ou du même modèle) → état de la page. Lecteur volontairement limité
 // au format des fiches HAS : clés simples, « ressources », une liste « flux » et ses « actions ».
 function ouvrirFiche(texte) {
-  const agent = {}, flux = [], actions = [], remarques = [];
+  const agent = {}, flux = [], actions = [], lecture = [], remarques = [];
   const valeur = (v) => { v = v.replace(/\s+#.*$/, "").trim(); return v.replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1"); };
   let id = 0, section = "", fluxCourant = null, dansActions = false;
   for (const brute of String(texte).replace(/^﻿/, "").split(/\r?\n/)) {
@@ -672,9 +727,11 @@ function ouvrirFiche(texte) {
       const v = valeur(m[2]);
       if (section === "agent") agent.agent = v;
       else if (["version", "image", "commande", "permanent"].includes(section)) agent[section] = v;
-      else if (!["ressources", "flux"].includes(section)) remarques.push(`clé inconnue : ${section}`);
+      else if (!["ressources", "flux", "lecture"].includes(section)) remarques.push(`clé inconnue : ${section}`);
     } else if (section === "ressources" && (m = /^(memoire|cpu|processus|tmp):\s*(.*)$/.exec(l))) {
       agent[m[1]] = valeur(m[2]);
+    } else if (section === "lecture" && (m = /^-\s*(.*)$/.exec(l))) {
+      lecture.push({ id: ++id, chemin: valeur(m[1]) });
     } else if (section === "flux" && (m = /^-\s*nom:\s*(.*)$/.exec(l))) {
       fluxCourant = { id: ++id, type: "api-cle", destination: "", port: "443", auth: "aucune", nom: valeur(m[1]), variable: "" };
       flux.push(fluxCourant); dansActions = false;
@@ -691,10 +748,10 @@ function ouvrirFiche(texte) {
     } else remarques.push(`ligne non comprise : ${l}`);
   }
   if (!("livraison" in agent)) agent.livraison = "registre";
-  return { agent, flux, actions, remarques };
+  return { agent, flux, actions, lecture, remarques };
 }
 
-if (typeof module !== "undefined") module.exports = { GABARIT_CSV, lireCSV, importerCSV, ouvrirFiche, commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V };
+if (typeof module !== "undefined") module.exports = { verifierLecture, GABARIT_CSV, lireCSV, importerCSV, ouvrirFiche, commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V };
 
 
 // ======================================================================= INTERFACE
@@ -703,7 +760,7 @@ if (typeof document !== "undefined") (function () {
   const CHAMPS = ["agent", "version", "image", "livraison", "fichier", "empreinte", "commande", "permanent", "memoire", "cpu", "processus", "tmp"];
   const DEFAUTS = { memoire: "2g", cpu: "2", processus: "256", tmp: "256m", permanent: "non", livraison: "fichier" };
   let compteur = 0;
-  const etat = { agent: {}, flux: [], actions: [] };
+  const etat = { agent: {}, flux: [], actions: [], lecture: [] };
   const touches = new Set();   // un champ vide n'est signalé qu'après y être passé : pas de rouge à l'ouverture
 
   function echap(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
@@ -731,6 +788,21 @@ if (typeof document !== "undefined") (function () {
     tr.querySelector(".suppr").addEventListener("click", () => { etat.flux = etat.flux.filter(x => x !== f); tr.remove(); rafraichir(); });
     $("flux").appendChild(tr);
   }
+
+  // ---- Chemins de lecture
+  function ligneLecture(l) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td data-libelle="Chemin"><input data-k="chemin" class="mono" placeholder="ex. /etc/python3.11" aria-label="Chemin à lire"></td>
+      <td class="vd" data-libelle="Verdict"></td>
+      <td><button type="button" class="suppr" title="Retirer ce chemin" aria-label="Retirer ce chemin">×</button></td>`;
+    const el = tr.querySelector("[data-k]");
+    el.value = l.chemin || "";
+    el.addEventListener("input", () => { l.chemin = el.value.trim(); rafraichir(); });
+    tr.querySelector(".suppr").addEventListener("click", () => { etat.lecture = etat.lecture.filter(x => x !== l); tr.remove(); rafraichir(); });
+    $("lecture").appendChild(tr);
+  }
+  function ajouterLecture(l) { l = Object.assign({ id: ++compteur, chemin: "" }, l || {}); etat.lecture.push(l); ligneLecture(l); return l; }
 
   // ---- Matrice d'actions
   function ligneAction(a) {
@@ -777,7 +849,7 @@ if (typeof document !== "undefined") (function () {
   // ---- Parcours : état de chaque étape
   function majParcours(r) {
     const ko = (prefixes) => r.bloquants.some(x => prefixes.some(p => x.startsWith(p)));
-    const agentKo = ko(["nom de l'agent", "version", "image", "commande", "empreinte", "mémoire", "processeurs", "processus", "/tmp", "limite"]);
+    const agentKo = ko(["nom de l'agent", "version", "image", "commande", "empreinte", "mémoire", "processeurs", "processus", "/tmp", "limite", "lecture"]);
     const fluxKo = ko(["flux", "aucun flux"]);
     const actKo = ko(["action"]);
     const vide = !etat.agent.agent;
@@ -791,7 +863,7 @@ if (typeof document !== "undefined") (function () {
     lireAgent();
     majChoixFlux();
     const actionsTypees = etat.actions.map(a => ({ ...a, flux: a.flux === "" ? "" : +a.flux }));
-    const r = evaluer({ agent: etat.agent, flux: etat.flux, actions: actionsTypees });
+    const r = evaluer({ agent: etat.agent, flux: etat.flux, actions: actionsTypees, lecture: etat.lecture });
     for (const c of CHAMPS) {
       const el = $("v-" + c); if (!el) continue;
       if (!r.agent[c] || (!etat.agent[c] && !touches.has(c))) { el.innerHTML = ""; continue; }
@@ -799,6 +871,7 @@ if (typeof document !== "undefined") (function () {
     }
     [...$("flux").children].forEach((tr, i) => tr.querySelector(".vd").innerHTML = pastille(r.vFlux[i]));
     [...$("actions").children].forEach((tr, i) => tr.querySelector(".vd").innerHTML = pastille(r.vActions[i]));
+    [...$("lecture").children].forEach((tr, i) => tr.querySelector(".vd").innerHTML = etat.lecture[i].chemin ? pastille(r.vLecture[i]) : "");
 
     let h = "";
     if (r.bloquants.length) h += `<p class="liste-titre ko">À régler avant de déployer</p><ul class="liste ko">${r.bloquants.map(x => `<li>${echap(x)}</li>`).join("")}</ul>`;
@@ -829,7 +902,7 @@ if (typeof document !== "undefined") (function () {
   }
   function vider() {
     touches.clear();
-    etat.flux = []; etat.actions = []; $("flux").innerHTML = ""; $("actions").innerHTML = "";
+    etat.flux = []; etat.actions = []; etat.lecture = []; $("flux").innerHTML = ""; $("actions").innerHTML = ""; $("lecture").innerHTML = "";
     for (const c of CHAMPS) $(c).value = DEFAUTS[c] || "";
   }
 
@@ -856,6 +929,7 @@ if (typeof document !== "undefined") (function () {
   $("flux-connu").addEventListener("change", (e) => { ajouterConnu(e.target.value); e.target.value = ""; rafraichir(); });
   $("ajout-flux").addEventListener("click", () => { ajouterFlux(); rafraichir(); });
   $("ajout-action").addEventListener("click", () => { ajouterAction(); rafraichir(); });
+  $("ajout-lecture").addEventListener("click", () => { ajouterLecture(); rafraichir(); });
   for (const c of CHAMPS) {
     $(c).addEventListener("input", rafraichir); $(c).addEventListener("change", rafraichir);
     $(c).addEventListener("blur", () => { touches.add(c); rafraichir(); });
@@ -893,10 +967,11 @@ if (typeof document !== "undefined") (function () {
     for (const c of CHAMPS) if (res.agent[c] !== undefined && res.agent[c] !== "") $(c).value = res.agent[c];
     for (const f of res.flux) { ajouterFlux(f); compteur = Math.max(compteur, f.id); }
     for (const a of res.actions) { ajouterAction(a); compteur = Math.max(compteur, a.id); }
+    for (const l of res.lecture || []) { ajouterLecture(l); compteur = Math.max(compteur, l.id); }
     rafraichir();
     const m = $("message-import");
     m.className = res.remarques.length ? "ko" : "ok";
-    m.textContent = `${origine} : ${res.flux.length} flux, ${res.actions.length} action(s) chargés.` +
+    m.textContent = `${origine} : ${res.flux.length} flux, ${res.actions.length} action(s)` + ((res.lecture || []).length ? `, ${res.lecture.length} chemin(s) de lecture` : "") + " chargés." +
       (res.remarques.length ? " À vérifier : " + res.remarques.join(" ; ") : " Vérifiez les verdicts ci-dessous.");
   }
   function lireFichier(entree, traiter, origine) {

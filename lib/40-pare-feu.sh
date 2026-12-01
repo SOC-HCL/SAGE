@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 40-pare-feu.sh — 2e mur réseau (en plus de l'allowlist nono) :
-# la cage ne peut sortir QUE vers les IP du LLM en 443. Tout le reste est
+# la cage ne peut sortir QUE vers les IP des flux déclarés (le LLM, les autres API) en 443. Tout le reste est
 # refusé et journalisé (préfixe "HAS-REFUS" dans le journal noyau).
 # Rendu persistant au redémarrage via un service systemd.
 #   Appelé par : sudo has deployer <appli> | tout, et au démarrage de la VM (service systemd)
@@ -34,10 +34,16 @@ fi
 
 iptables -L DOCKER-USER -n >/dev/null 2>&1 || erreur "chaîne DOCKER-USER absente : Docker est-il démarré ?"
 
-# IP actuelles du LLM (⚠ si le fournisseur change d'IP, relancer ce script ;
+# IP actuelles de chaque flux (⚠ si un fournisseur change d'IP, relancer ce script ;
 # l'allowlist nono, elle, filtre par nom et reste la frontière principale)
-mapfile -t IPS < <(getent ahostsv4 "$LLM_HOST" | awk '{print $1}' | sort -u)
-[ "${#IPS[@]}" -gt 0 ] || erreur "impossible de résoudre $LLM_HOST"
+IPS=(); HOTES=()
+for ((i = 1; i <= FLUX_NB; i++)); do
+  H="FLUX_${i}_HOTE"; H="${!H}"
+  mapfile -t IPS_H < <(getent ahostsv4 "$H" | awk '{print $1}' | sort -u)
+  [ "${#IPS_H[@]}" -gt 0 ] || erreur "impossible de résoudre $H"
+  IPS+=("${IPS_H[@]}"); HOTES+=("$H (${IPS_H[*]})")
+done
+mapfile -t IPS < <(printf '%s\n' "${IPS[@]}" | sort -u)
 
 retirer
 
@@ -60,7 +66,7 @@ iptables -A "$CHAINE-HOTE" -j LOG --log-prefix "HAS-REFUS HOTE " -m limit --limi
 iptables -A "$CHAINE-HOTE" -j DROP
 iptables -I INPUT -s "$CAGE_SUBNET" -j "$CHAINE-HOTE"
 
-ok "sortie autorisée uniquement vers $LLM_HOST (${IPS[*]}) en 443"
+ok "sortie autorisée uniquement en 443 vers : ${HOTES[*]}"
 ok "IMDS Azure (169.254.169.254) bloquée"
 ok "accès de la cage à la VM elle-même bloqué"
 

@@ -14,6 +14,9 @@ ressources:
   processus: 256
   tmp: 256m                       # /tmp en mémoire (compte dans la mémoire)
 
+# lecture:                        # facultatif : dossiers que l'agent doit lire en plus de /app (revue SOC)
+#   - /etc/python3.11             # ex. image distroless : Python lit sa configuration ici
+
 flux:
   - nom: scaleway                 # l'agent reçoit SCALEWAY_BASE_URL (le relais de nono)
     vers: https://api.scaleway.ai
@@ -21,3 +24,11 @@ flux:
     variable: SCALEWAY_API_KEY    # où l'agent lit sa « clé »
     actions:                      # les seuls appels permis vers le LLM (refus de nono pour tout le reste)
       - POST /v1/chat/completions
+
+# Un 2e flux HTTPS avec clé se déclare de la même façon (une clé par flux : sudo has cle agent-test <nom>) :
+#  - nom: mistral                  # l'agent reçoit MISTRAL_BASE_URL
+#    vers: https://api.mistral.ai
+#    authentification: cle-api
+#    variable: MISTRAL_API_KEY
+#    actions:
+#      - POST /v1/chat/completions

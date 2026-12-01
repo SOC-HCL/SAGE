@@ -2,30 +2,22 @@
   "meta": {
     "name": "has",
     "version": "1.0.0",
-    "description": "HAS : appli tierce non vérifiée — lecture minimale, écriture dans /app/data uniquement, sortie réseau vers le LLM seulement, clé injectée par le proxy"
+    "description": "HAS : appli tierce non vérifiée — lecture minimale, écriture dans /app/data uniquement, sortie réseau vers les flux déclarés seulement, clés injectées par le proxy"
   },
   "extends": "default",
   "workdir": {
     "access": "none"
   },
   "filesystem": {
-    "read": ["/app"],
-    "allow": ["/app/data"]
+    "read": [
+      "/app"
+    ],
+    "allow": [
+      "/app/data"
+    ]
   },
   "linux": {
     "af_unix_mediation": "pathname"
   },
-  "network": {
-    "allow_domain": ["__LLM_HOST__"],
-    "credentials": ["__NONO_CREDENTIAL__"],
-    "custom_credentials": {
-      "__NONO_CREDENTIAL__": {
-        "upstream": "__LLM_UPSTREAM__",
-        "credential_key": "file:///run/secrets/llm_api_key",
-        "env_var": "__NONO_CREDENTIAL_ENV__",
-        "inject_header": "Authorization",
-        "credential_format": "Bearer {}"
-      }
-    }
-  }
+  "network": {}
 }
