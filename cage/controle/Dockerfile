@@ -6,7 +6,7 @@
 # Rien de tout cela n'est copié dans l'image de l'appli.
 
 # --- Étape 1 : récupérer nono, version figée, checksum vérifié (même nono que les applis)
-FROM alpine:3.20 AS nono
+FROM alpine:3.22 AS nono
 ARG NONO_URL
 ARG NONO_SHA256
 RUN wget -q -O /tmp/nono.tar.gz "$NONO_URL" \

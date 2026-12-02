@@ -42,6 +42,21 @@ info "construction de l'image (détail : $DETAIL)…"
 compose --profile controle build cage controle >"$DETAIL" 2>&1 || { tail -n 20 "$DETAIL"; erreur "construction de l'image échouée (détail : $DETAIL)"; }
 ok "images prêtes : $APP_IMAGE (l'appli) et $IMAGE_CONTROLE (le jumeau de contrôle)"
 
+# --- Réseau : s'il existe déjà mais qu'il a été créé pour l'autre cas (agent interrogé ou non : fermeture entre
+# conteneurs, adresses fixes), compose refuserait de le réutiliser. On le recrée (la cage redémarre).
+RESEAU="$(reseau_cage)"
+if docker network inspect "$RESEAU" >/dev/null 2>&1; then
+  ICC="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.enable_icc"}}' "$RESEAU" 2>/dev/null || true)"
+  [ "$ICC" != "<no value>" ] || ICC=""   # réglage absent : Docker peut l'afficher ainsi
+  ATTENDU=""; [ -z "$ENTRANT_PORT" ] || ATTENDU="false"
+  if [ "${ICC:-}" != "$ATTENDU" ]; then
+    info "réseau $RESEAU à recréer (l'agent devient ou cesse d'être interrogé) : la cage redémarre"
+    docker network disconnect -f "$RESEAU" has-porte >/dev/null 2>&1 || true
+    compose --profile controle down --remove-orphans >/dev/null 2>&1 || true
+    docker network rm "$RESEAU" >/dev/null 2>&1 || true
+  fi
+fi
+
 # --- Lancement
 if [ "$RESTART_POLICY" = "no" ]; then
   info "rien à faire tourner en permanence (RESTART_POLICY=no) : pas de service permanent."
@@ -50,4 +65,9 @@ else
   sleep 3
   ETAT="$(compose ps --format '{{.State}}' cage 2>/dev/null || true)"
   [ "$ETAT" = "running" ] && ok "service $APP_NOM démarré" || { compose logs --tail 30 cage; erreur "le service ne tourne pas (état : ${ETAT:-inconnu})"; }
+fi
+
+# --- Porte d'entrée : agent interrogé (flux entrant), ou porte à mettre à jour si cet agent ne l'est plus
+if [ -n "$ENTRANT_PORT" ] || grep -qF "$(reseau_cage):" "$PORTE_GENERE/docker-compose.yml" 2>/dev/null; then
+  bash "$RACINE/lib/60-porte.sh"
 fi

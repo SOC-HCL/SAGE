@@ -1,0 +1,24 @@
+# entrant.yml — ajouté au docker-compose.yml de la cage pour un agent INTERROGÉ (flux entrant de sa fiche).
+# Ne pas lancer à la main : « sudo has … » l'ajoute tout seul quand la fiche déclare « entrant: <port> ».
+#
+#   - la cage a une adresse fixe (CAGE_IP = .10 de son réseau) : c'est là que la porte d'entrée la joint ;
+#   - la porte d'entrée a la sienne (.5, voir lib/60-porte.sh) ; les autres conteneurs du réseau (le jumeau)
+#     prennent la leur dans la moitié haute (.128 à .254), jamais .5 ni .10 ;
+#   - les conteneurs du réseau ne peuvent PAS se joindre entre eux (enable_icc=false), sauf la porte vers le
+#     port déclaré de la cage, que le pare-feu (étape 40) autorise explicitement.
+# Aucun port n'est publié sur la VM : seule la porte d'entrée l'est (port PORTE_PORT).
+
+services:
+  cage:
+    networks:
+      reseau-cage:
+        ipv4_address: ${CAGE_IP}
+
+networks:
+  reseau-cage:
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"
+    ipam:
+      config:
+        - subnet: ${CAGE_SUBNET}
+          ip_range: ${CAGE_IP_RANGE}

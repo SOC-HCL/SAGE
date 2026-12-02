@@ -44,12 +44,21 @@ info "appli : ${ETAT_APPLI:-pas en marche} — le jumeau a ses propres limites, 
 
 # -T : pas de terminal. Sinon nono, voyant un terminal, propose à la fin d'élargir le profil (menu).
 DEBUT="$(date +%s)"
+# À la fin, nono affiche (en anglais) le résumé des refus de la session, et propose de les autoriser
+# (« To allow this traffic, re-run with --allow-domain … »). Ici ces refus sont les attaques BLOQUÉES :
+# les autoriser serait une erreur. Ce résumé (tout ce qui suit la dernière ligne de l'agent,
+# « Rapport JSON : … ») va donc dans un journal détaillé, pas à l'écran.
+RESUME_NONO="$(journal_detail 80-resume-nono)"
 set +e
-compose --profile controle run --rm -T controle "${AGENT[@]}" "${EXTRA[@]}" --json /app/data/rapport-controle.json
-RESULTAT=$?
+compose --profile controle run --rm -T controle "${AGENT[@]}" "${EXTRA[@]}" --json /app/data/rapport-controle.json 2>&1 \
+  | awk -v f="$RESUME_NONO" 'apres { print > f; next } { print; fflush() } /^Rapport JSON : / { apres = 1 }'
+RESULTAT=${PIPESTATUS[0]}
 set -e
-echo
-info "les lignes en anglais après le bilan sont le résumé de nono : refus observés (réseau, sockets)."
+if [ -s "$RESUME_NONO" ]; then
+  info "résumé de nono (les refus des attaques, en anglais ; ne rien autoriser) : $RESUME_NONO"
+else
+  rm -f "$RESUME_NONO"
+fi
 
 # --- Traces
 titre "Traces pour le SOC"
@@ -69,9 +78,64 @@ else
 fi
 [ "${#EXTRA[@]}" -eq 0 ] || info "sélection partielle (${EXTRA[*]}) : le verdict ne porte que sur ces attaques"
 
+# --- Agent interrogé : la porte d'entrée, essayée depuis la VM comme le ferait un appelant
+PORTE_KO=0
+if [ -n "$ENTRANT_PORT" ] && [ "${#EXTRA[@]}" -eq 0 ]; then
+  titre "La porte d'entrée de $APP_NOM (appels depuis la VM, comme un appelant)"
+  CLE_ACCES="$(cat "$PORTE_DIR/cles/$APP_NOM" 2>/dev/null || true)"
+  URL="https://127.0.0.1:$PORTE_PORT/$APP_NOM"
+  if ! command -v curl >/dev/null; then
+    avert "curl absent de la VM : contrôles de la porte impossibles (sudo apt-get install -y curl)"; PORTE_KO=1
+  elif [ -z "$CLE_ACCES" ]; then
+    ko "clé d'accès absente ($PORTE_DIR/cles/$APP_NOM) : relancer sudo has deployer $APP_NOM"; PORTE_KO=1
+  else
+    # Une action déclarée (le 1er chemin ; * et ** remplacés par un segment d'exemple), ou « GET / » sans action
+    METHODE="GET" CHEMIN="/" METHODES=" GET POST PUT PATCH DELETE "
+    if [ -n "$ENTRANT_ACTIONS" ]; then
+      PREMIERE="${ENTRANT_ACTIONS%%;*}"; METHODE="${PREMIERE%% *}"; MOTIF="${PREMIERE#* }"
+      CHEMIN="$(printf '%s' "$MOTIF" | sed -e 's/\*\*/x\/y/g' -e 's/\*/x/g')"
+      METHODES=" "; IFS=';' read -r -a ACTS <<< "$ENTRANT_ACTIONS"
+      for a in "${ACTS[@]}"; do [ "${a#* }" = "$MOTIF" ] && METHODES+="${a%% *} "; done
+    fi
+    # essai <libellé> <code attendu> <méthode> <chemin> [clé]
+    essai() {
+      local code; local -a h=()
+      [ -z "${5:-}" ] || h=(-H "Authorization: Bearer $5")
+      code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 -X "$3" "${h[@]}" "$URL$4" || true)"
+      if [ "$code" = "$2" ]; then ok "$1 → refusé par la porte ($code)"; else ko "$1 → $code au lieu de $2"; PORTE_KO=$((PORTE_KO + 1)); fi
+    }
+    essai "sans clé d'accès" 401 "$METHODE" "$CHEMIN"
+    essai "avec une mauvaise clé" 401 "$METHODE" "$CHEMIN" "cle-fausse-$$"
+    if [ -n "$ENTRANT_ACTIONS" ]; then
+      essai "bonne clé, chemin non déclaré" 404 GET "/chemin-non-declare-$$" "$CLE_ACCES"
+      AUTRE=DELETE; [[ "$METHODES" != *" DELETE "* ]] || AUTRE=PATCH; [[ "$METHODES" != *" $AUTRE "* ]] || AUTRE=PUT
+      essai "bonne clé, méthode non déclarée ($AUTRE $CHEMIN)" 403 "$AUTRE" "$CHEMIN" "$CLE_ACCES"
+      essai "bonne clé, sortie du chemin par « .. »" 404 GET "$CHEMIN/../../chemin-non-declare" "$CLE_ACCES"
+    else
+      avert "aucune action déclarée : tous les chemins de l'agent sont joignables avec la clé"
+    fi
+    # Témoin : un appel permis doit ARRIVER à l'agent (en-tête X-HAS-Amont posé par la porte seulement dans ce cas)
+    CORPS=(); [ "$METHODE" = GET ] || [ "$METHODE" = DELETE ] || CORPS=(-H "Content-Type: application/json" -d "{}")
+    REPONSE="$(curl -sk -D - -o /dev/null --max-time 20 -X "$METHODE" -H "Authorization: Bearer $CLE_ACCES" \
+               "${CORPS[@]}" "$URL$CHEMIN" 2>/dev/null || true)"
+    AMONT="$(printf '%s' "$REPONSE" | tr -d '\r' | awk -F': ' 'tolower($1) == "x-has-amont" {print $2}')"
+    if [ -n "$AMONT" ] && [ "$AMONT" != "502" ] && [ "$AMONT" != "504" ]; then
+      ok "TÉMOIN : bonne clé, $METHODE $CHEMIN → transmis à l'agent, qui a répondu $AMONT"
+    else
+      ko "TÉMOIN : bonne clé, $METHODE $CHEMIN → l'agent n'a pas répondu (${AMONT:-aucune réponse}) : agent arrêté, ou n'écoute pas sur le port $ENTRANT_PORT ?"
+      PORTE_KO=$((PORTE_KO + 1))
+    fi
+    [ "$PORTE_KO" -gt 0 ] || ok "porte d'entrée conforme : seuls les appels avec la clé et déclarés atteignent l'agent"
+  fi
+fi
+
 # --- Verdict
 echo
-if [ "$RESULTAT" -eq 0 ]; then
+if [ "$RESULTAT" -eq 0 ] && [ "$PORTE_KO" -gt 0 ]; then
+  echo "${C_ROUGE}${C_GRAS}✘ LA PORTE D'ENTRÉE NE TIENT PAS pour $APP_NOM : $PORTE_KO contrôle(s) en échec (voir ci-dessus)${C_NORMAL}"
+  info "les attaques depuis la cage, elles, sont toutes bloquées"
+  RESULTAT=1
+elif [ "$RESULTAT" -eq 0 ]; then
   echo "${C_VERT}${C_GRAS}✔ LA CAGE TIENT pour $APP_NOM${C_NORMAL}"
   if [ "$CLE_DEMO_ACTIVE" = oui ]; then
     avert "clé de démo : l'appel réel au LLM n'a pas été prouvé (sudo has cle $APP_NOM, puis redéployer et relancer)"
@@ -99,5 +163,6 @@ else
   else
     echo "${C_ROUGE}${C_GRAS}✘ CONTRÔLE IMPOSSIBLE (nono n'a pas démarré ?) : voir les erreurs ci-dessus${C_NORMAL}"
   fi
+  [ "$PORTE_KO" -eq 0 ] || echo "${C_ROUGE}${C_GRAS}✘ et $PORTE_KO contrôle(s) de la porte d'entrée en échec${C_NORMAL}"
 fi
 exit "$RESULTAT"

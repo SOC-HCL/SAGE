@@ -9,6 +9,8 @@ Usage :
 par nono). Étape 2a (27/11) : les « actions » du flux (MÉTHODE /chemin) limitent les appels permis.
 Étape 2b (01/12) : plusieurs flux HTTPS avec clé d'API (le 1er est le flux principal, en général le LLM),
 chacun avec sa clé cachée, son relais <NOM>_BASE_URL et ses actions.
+Point 2 (02/12) : un flux ENTRANT au plus (« entrant: <port> ») : l'agent écoute sur ce port et n'est joint que
+par la porte d'entrée de HAS (une par VM), avec une clé d'accès, pour les actions déclarées. Agent permanent.
 Tout le reste est refusé clairement plutôt que fait à moitié. Seule dépendance : python3-yaml (paquet Debian officiel).
 """
 import re
@@ -44,7 +46,7 @@ def verdict_lecture(chemin):
             return f"« {c} » : interdit (ouvre sur {i}, secret ou système)"
     return None
 CHAMPS_RESSOURCES = {"memoire", "cpu", "processus", "tmp"}
-CHAMPS_FLUX = {"nom", "vers", "authentification", "variable", "actions"}
+CHAMPS_FLUX = {"nom", "vers", "authentification", "variable", "actions", "entrant"}
 METHODES = ("GET", "POST", "PUT", "PATCH", "DELETE")
 UID_CAGE = "10001"   # identique pour toutes les cages (voir le Guide)
 FLUX_MAX = 8         # au-delà, découper l'agent : une fiche lisible reste le but
@@ -124,8 +126,16 @@ def verifier(data):
     if not isinstance(flux, list) or not flux:
         err.append("« flux » : au moins un flux (le LLM)")
         flux = []
-    elif len(flux) > FLUX_MAX:
-        err.append(f"{len(flux)} flux déclarés : {FLUX_MAX} au plus par agent")
+    entrants = [f for f in flux if isinstance(f, dict) and "entrant" in f]
+    sortants = [f for f in flux if not (isinstance(f, dict) and "entrant" in f)]
+    if flux and not sortants:
+        err.append("« flux » : au moins un flux sortant HTTPS avec clé d'API (le LLM)")
+    if len(sortants) > FLUX_MAX:
+        err.append(f"{len(sortants)} flux sortants déclarés : {FLUX_MAX} au plus par agent")
+    if len(entrants) > 1:
+        err.append(f"{len(entrants)} flux entrants déclarés : un seul par agent")
+    if entrants and perm != "oui":
+        err.append("flux entrant : un agent interrogé doit tourner en continu (« permanent: oui »)")
     vus = {"nom": {}, "vers": {}, "variable": {}}
     for i, f in enumerate(flux, 1):
         if not isinstance(f, dict):
@@ -134,6 +144,9 @@ def verifier(data):
         ou = f"flux {i} ({f.get('nom') or '?'}) : " if len(flux) > 1 else "flux : "
         for c in sorted(set(f) - CHAMPS_FLUX):
             err.append(f"{ou}champ inconnu « {c} »")
+        if "entrant" in f:
+            err.extend(verifier_entrant(f, ou, vus, i))
+            continue
         if "actions" in f:
             acts = f["actions"]
             if not isinstance(acts, list) or not acts:
@@ -179,13 +192,55 @@ def verifier(data):
     return err
 
 
+def verifier_actions(f, ou):
+    err = []
+    acts = f.get("actions")
+    if not isinstance(acts, list) or not acts:
+        return [f"{ou}« actions » : une liste d'au moins une action (ex. - POST /v1/chat/completions)"]
+    for a in acts:
+        m = re.fullmatch(r"(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9._~*/-]*)", str(a).strip())
+        if not m:
+            err.append(f"{ou}action « {a} » : MÉTHODE /chemin attendu ({', '.join(METHODES)} ; "
+                       "chemin sans ? ni espace ; * = un segment, ** = plusieurs)")
+        elif m.group(2) in ("/**", "/*"):
+            err.append(f"{ou}action « {a} » : autoriser tous les chemins revient à ne rien filtrer — refusé")
+    return err
+
+
+def verifier_entrant(f, ou, vus, i):
+    """Flux entrant : nom, port d'écoute de l'agent, clé d'accès à la porte d'entrée, actions (facultatives)."""
+    err = []
+    for c in ("vers", "variable"):
+        if c in f:
+            err.append(f"{ou}« {c} » n'a pas de sens pour un flux entrant (on n'y joint l'agent que par la porte d'entrée de HAS)")
+    n = str(f.get("nom") or "").strip()
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", n):
+        err.append(f"{ou}nom « {n} » : minuscules, chiffres, _ (ex. utilisateurs)")
+    elif n in vus["nom"]:
+        err.append(f"{ou}nom « {n} » : déjà pris par le flux {vus['nom'][n]}")
+    else:
+        vus["nom"][n] = i
+    port = str(f.get("entrant") or "").strip()
+    if not re.fullmatch(r"[0-9]+", port) or not 1024 <= int(port) <= 65535:
+        err.append(f"{ou}entrant « {port} » : le port d'écoute de l'agent, entre 1024 et 65535 (ex. 8080)")
+    auth = str(f.get("authentification") or "").strip()
+    if auth != "cle-api":
+        err.append(f"{ou}authentification « {auth} » : seule « cle-api » (clé d'accès à la porte d'entrée) est prise en charge "
+                   "pour l'instant ; la connexion des utilisateurs HCL avec MFA est prévue")
+    if "actions" in f:
+        err.extend(verifier_actions(f, ou))
+    return err
+
+
 def actions_de(f):
     return [" ".join(str(a).split()) for a in f.get("actions") or []]
 
 
 def env(data, reseau):
     r = data["ressources"]
-    f = data["flux"][0]          # flux principal (en général le LLM) : repris dans LLM_* pour les outils du kit
+    sortants = [x for x in data["flux"] if "entrant" not in x]
+    entrant = next((x for x in data["flux"] if "entrant" in x), None)
+    f = sortants[0]              # flux principal (en général le LLM) : repris dans LLM_* pour les outils du kit
     hote = urlsplit(str(f["vers"])).hostname
     nom = str(data["agent"]).strip()
     restart = "unless-stopped" if str(data.get("permanent", "non")).strip().lower() == "oui" else "no"
@@ -212,12 +267,17 @@ def env(data, reseau):
     if actions:
         lignes.append(f'LLM_ACTIONS="{";".join(actions)}"')
     # Tous les flux, dans l'ordre de la fiche (le 1er est le flux principal ci-dessus)
-    lignes.append(f'FLUX_NB="{len(data["flux"])}"')
-    for i, fx in enumerate(data["flux"], 1):
+    lignes.append(f'FLUX_NB="{len(sortants)}"')
+    for i, fx in enumerate(sortants, 1):
         lignes.append(f'FLUX_{i}_NOM="{str(fx["nom"]).strip()}"')
         lignes.append(f'FLUX_{i}_HOTE="{urlsplit(str(fx["vers"])).hostname}"')
         lignes.append(f'FLUX_{i}_VARIABLE="{str(fx["variable"]).strip()}"')
         lignes.append(f'FLUX_{i}_ACTIONS="{";".join(actions_de(fx))}"')
+    # Le flux entrant (point 2) : port d'écoute de l'agent et actions joignables par la porte d'entrée
+    if entrant:
+        lignes.append(f'ENTRANT_NOM="{str(entrant["nom"]).strip()}"')
+        lignes.append(f'ENTRANT_PORT="{str(entrant["entrant"]).strip()}"')
+        lignes.append(f'ENTRANT_ACTIONS="{";".join(actions_de(entrant))}"')
     lecture = [str(c).strip().rstrip("/") for c in data.get("lecture") or []]
     if lecture:
         lignes.append(f'LECTURE="{";".join(lecture)}"')

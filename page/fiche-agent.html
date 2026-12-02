@@ -125,6 +125,14 @@
     td[data-libelle]::before{content:attr(data-libelle);display:block;font-weight:600;font-size:12.5px;margin-bottom:3px}
   }
   .ajouts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  .discret{background:none;border:none;color:var(--doux);text-decoration:underline;cursor:pointer;padding:8px 4px;font:inherit;font-size:14px}
+  .panneau-connus{margin-top:12px;padding:14px 16px;border:1px solid var(--trait,#d5dbe3);border-radius:10px}
+  #liste-connus{list-style:none;margin:8px 0 0;padding:0}
+  #liste-connus li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--trait,#e3e7ec)}
+  #liste-connus li:last-child{border-bottom:none}
+  .garder{border:none;background:none;color:var(--doux);font-size:13px;text-decoration:underline;padding:4px 6px;cursor:pointer}
+  #message-connus{margin:8px 0 0;font-size:13px;color:var(--doux)} #message-connus:empty{display:none}
+  #message-connus.ok{color:var(--permis)} #message-connus.ko{color:var(--interdit)}
   /* Matrices en lignes-fiches : chaque flux / action est une carte, libellés au-dessus des champs,
      verdict sur toute la largeur en dessous (assez de place pour lire les adresses). */
   .matrice thead{display:none}
@@ -137,7 +145,7 @@
   .matrice td.vd .raison{display:inline;margin-left:8px;max-width:none}
   .matrice td:last-child{grid-row:1;grid-column:-2/-1;align-self:start;justify-self:end}
   .matrice input,.matrice select{background:#fff}
-  #flux tr{grid-template-columns:1.3fr 2.2fr .7fr 1.2fr 1.1fr 1.6fr 36px}
+  #flux tr{grid-template-columns:1.3fr 2.2fr .7fr 1.2fr 1.1fr 1.6fr 92px}
   #actions tr{grid-template-columns:1.2fr 2.2fr .9fr 2.2fr 36px}
   #lecture tr{grid-template-columns:1fr 36px}
   @media (max-width:900px){#flux tr,#actions tr{grid-template-columns:1fr 1fr}#lecture tr{grid-template-columns:1fr}.matrice td.vd{grid-column:1/-1}.matrice td:last-child{grid-row:auto;grid-column:1/-1}}
@@ -281,10 +289,10 @@
     <h3>Limites de la cage</h3>
     <p class="dit">Les plafonds de l'agent sur la VM HAS, à ne pas dépasser : mémoire pleine, l'agent est arrêté ; plus de processus possibles, il ne peut plus en lancer. Ce ne sont pas les ressources de l'appli cible (Easily…), qui se déclare dans les flux et les actions.</p>
     <div class="champs">
-      <div class="c3"><label for="memoire">Mémoire maximale</label><input id="memoire" value="2g"><div class="verdict-champ" id="v-memoire"></div></div>
-      <div class="c3"><label for="cpu">Processeurs au plus</label><input id="cpu" value="2"><div class="verdict-champ" id="v-cpu"></div></div>
-      <div class="c3"><label for="processus">Processus au plus</label><input id="processus" value="256"><div class="verdict-champ" id="v-processus"></div></div>
-      <div class="c3"><label for="tmp">/tmp au plus</label><input id="tmp" value="256m"><div class="verdict-champ" id="v-tmp"></div></div>
+      <div class="c3"><label for="memoire">Mémoire (maximum)</label><input id="memoire" value="2g"><div class="verdict-champ" id="v-memoire"></div></div>
+      <div class="c3"><label for="cpu">Processeurs (maximum)</label><input id="cpu" value="2"><div class="verdict-champ" id="v-cpu"></div></div>
+      <div class="c3"><label for="processus">Processus (maximum)</label><input id="processus" value="256"><div class="verdict-champ" id="v-processus"></div></div>
+      <div class="c3"><label for="tmp">Taille de /tmp (maximum)</label><input id="tmp" value="256m"><div class="verdict-champ" id="v-tmp"></div></div>
     </div>
 
     <h3>Fichiers que l'agent doit lire <small>facultatif</small></h3>
@@ -306,6 +314,17 @@
     <div class="ajouts">
       <select id="flux-connu" class="bouton" aria-label="Ajouter un flux connu"><option value="">Ajouter un flux connu…</option></select>
       <button type="button" id="ajout-flux">Ajouter un autre flux</button>
+      <button type="button" id="gerer-connus" class="discret" aria-expanded="false" aria-controls="panneau-connus">Gérer la liste des flux connus</button>
+    </div>
+    <p id="message-connus" role="status"></p>
+    <div id="panneau-connus" class="panneau-connus cache">
+      <p class="dit">Pour ajouter un flux à la liste : bouton « Garder » sur sa ligne (le flux et ses actions sont gardés ensemble). La liste reste dans ce navigateur ; pour la partager, l'exporter en CSV et l'importer sur l'autre poste. Choisir un flux de la liste ne fait que pré-remplir : la page le vérifie comme les autres.</p>
+      <ul id="liste-connus"></ul>
+      <div class="ajouts">
+        <button type="button" id="exporter-connus">Exporter la liste (CSV)</button>
+        <button type="button" id="importer-connus">Importer une liste (CSV)</button>
+        <input type="file" id="f-connus" accept=".csv,.txt,text/csv" class="cache">
+      </div>
     </div>
   </section>
 
@@ -328,10 +347,10 @@
           <tr><td>Livraison</td><td>image figée : fichier .tar avec son empreinte, ou registre avec @sha256:…</td><td>image avec un simple numéro de version, en test seulement</td><td>code source sans image ; étiquette « latest »</td></tr>
           <tr><td>Limites de la cage</td><td>les valeurs demandées par le fournisseur</td><td>—</td><td>sans limite</td></tr>
           <tr><td>Flux vers le LLM (HTTPS + clé d'API)</td><td>avec actions déclarées (prouvé)</td><td>sans action déclarée</td><td>clé lisible par l'agent</td></tr>
-          <tr><td>Flux vers une autre API (HTTPS + clé)</td><td>—</td><td>oui, à prouver</td><td>Internet libre</td></tr>
+          <tr><td>Flux vers une autre API (HTTPS + clé)</td><td>avec actions déclarées (prouvé le 01/12)</td><td>sans action déclarée</td><td>Internet libre</td></tr>
           <tr><td>Base de données (port TCP)</td><td>—</td><td>oui, à prouver</td><td>port ou protocole non déclaré</td></tr>
           <tr><td>Flux entre deux agents</td><td>—</td><td>oui, à prouver</td><td>—</td></tr>
-          <tr><td>Flux entrant</td><td>—</td><td>pas encore pris en charge</td><td>port ouvert sans point d'entrée contrôlé</td></tr>
+          <tr><td>Flux entrant (on interroge l'agent)</td><td>—</td><td>par la porte d'entrée de HAS, avec une clé d'accès, pour les actions déclarées ; agent permanent (à prouver)</td><td>port ouvert sans contrôle d'accès</td></tr>
           <tr><td>Actions</td><td>méthode + chemin</td><td>action métier à traduire en appel précis, avec un compte de service à droits minimaux</td><td>/* ou /** (tout permettre)</td></tr>
           <tr><td>Toujours imposé</td><td colspan="2">non-root, lecture seule hors /app/data, aucun privilège, pare-feu</td><td>root, docker.sock, capacités système</td></tr>
         </tbody>
@@ -367,6 +386,11 @@
       <h4>2. Sur la VM, connecté en SSH</h4>
       <p>Une seule commande fait tout, dans l'ordre, et s'arrête au premier problème. Attendu à la fin : « LA CAGE TIENT ».</p>
       <pre id="cmd-vm"></pre>
+      <div id="bloc-acces" class="cache">
+        <h4>3. Pour l'interroger</h4>
+        <p>L'agent n'est joignable que par la porte d'entrée de la VM, avec sa clé d'accès, et seulement pour les actions déclarées. Cette commande donne son adresse, ses actions et la clé à transmettre à ceux qui l'appellent.</p>
+        <pre id="cmd-acces"></pre>
+      </div>
     </div>
     <div id="p-yaml" role="tabpanel" class="cache">
       <p style="margin:0 0 8px;color:var(--doux);font-size:13px">Rangée par HAS dans /etc/has/apps/&lt;agent&gt;.yaml. On ne la modifie qu'ici, jamais sur le serveur.</p>
@@ -394,7 +418,7 @@ const TYPES_FLUX = {
   "api-cle":   "HTTPS sortant (API)",
   "base":      "Base de données (TCP)",
   "agent":     "Vers un autre agent",
-  "entrant":   "Entrant (utilisateurs → agent)",
+  "entrant":   "Entrant (on interroge l'agent)",
   "autre":     "Autre protocole"
 };
 
@@ -405,7 +429,7 @@ function verifierAgent(a) {
   const r = {};
   r.agent = !a.agent ? v(V.ERREUR, "obligatoire")
     : /^[a-z0-9][a-z0-9-]{0,30}$/.test(a.agent) ? v(V.PERMIS, "")
-    : v(V.ERREUR, "minuscules, chiffres et tirets (31 caractères au plus)");
+    : v(V.ERREUR, "minuscules, chiffres et tirets (31 caractères maximum)");
   r.version = !a.version ? v(V.ERREUR, "obligatoire")
     : /^[A-Za-z0-9._-]+$/.test(a.version) ? v(V.PERMIS, "") : v(V.ERREUR, "lettres, chiffres, point, tiret");
   const img = a.image;
@@ -443,7 +467,7 @@ function hoteDe(dest) {
 // le 1er d'entre eux est le flux principal (en général le LLM).
 function verifierFlux(f, nbActions) {
   const dest = String(f.destination || "").trim();
-  if (f.type === "entrant") return v(V.PASENCORE, "les flux entrants (utilisateurs qui se connectent) ne sont pas encore pris en charge");
+  if (f.type === "entrant") return verifierEntrant(f, nbActions);
   if (f.type === "autre") return v(V.INTERDIT, "seuls HTTPS, une base de données déclarée et les flux entre agents sont prévus");
   if (!dest) return v(V.ERREUR, "destination obligatoire");
   if (/\*/.test(dest) || /^(internet|tout|any|0\.0\.0\.0)/i.test(dest)) return v(V.INTERDIT, "Internet libre ou destination générique (*)");
@@ -464,6 +488,18 @@ function verifierFlux(f, nbActions) {
   if (f.variable === f.nom.toUpperCase() + "_BASE_URL") return v(V.ERREUR, `variable réservée au relais de nono : prendre ${f.nom.toUpperCase()}_API_KEY`);
   if (nbActions === 0) return v(V.DEMANDE, "aucune action précise déclarée : tous les chemins seraient permis");
   return v(V.PERMIS, "clé cachée par nono, appels limités aux actions déclarées (prouvé le 27/11)");
+}
+
+// Flux entrant : l'agent écoute sur un port ; on ne le joint QUE par la porte d'entrée de HAS (une par VM),
+// avec une clé d'accès, et seulement pour les actions déclarées. Même règle que lib/fiche.py.
+function verifierEntrant(f, nbActions) {
+  const port = String(f.port || "").trim();
+  if (!/^[0-9]+$/.test(port) || +port < 1024 || +port > 65535) return v(V.ERREUR, "port d'écoute de l'agent : un nombre entre 1024 et 65535 (ex. 8080)");
+  if (f.auth === "aucune") return v(V.INTERDIT, "agent joignable sans contrôle d'accès");
+  if (f.auth !== "cle-api") return v(V.PASENCORE, "connexion des utilisateurs HCL (avec MFA) : prévue, pas encore prise en charge ; choisir « clé d'API »");
+  if (!/^[a-z][a-z0-9_]{0,30}$/.test(f.nom || "")) return v(V.ERREUR, "nom court : minuscules, chiffres, _ (ex. utilisateurs)");
+  if (nbActions === 0) return v(V.DEMANDE, "aucune action déclarée : tous les chemins de l'agent seraient joignables par la porte d'entrée");
+  return v(V.DEMANDE, "joignable seulement par la porte d'entrée de HAS, avec une clé d'accès, pour les actions déclarées (à prouver sur la VM)");
 }
 
 function verifierAction(a, fluxConnu) {
@@ -517,8 +553,21 @@ function evaluer(etat) {
       vus[k][val] = f.nom || `flux ${i + 1}`;
     }
   });
+  // Le nom court est unique parmi tous les flux (sortants et entrant)
+  const noms = {};
+  etat.flux.forEach((f, i) => {
+    if (!f.nom || vFlux[i].niveau === V.ERREUR) return;
+    if (f.nom in noms && !(avecCle(f) && avecCle(etat.flux[noms[f.nom]]))) vFlux[i] = v(V.ERREUR, `nom court déjà pris par un autre flux`);
+    else noms[f.nom] = i;
+  });
+  const entrants = etat.flux.filter(f => f.type === "entrant");
+  etat.flux.forEach((f, i) => {
+    if (f.type !== "entrant" || vFlux[i].niveau === V.ERREUR) return;
+    if (entrants.length > 1) vFlux[i] = v(V.ERREUR, "un seul flux entrant par agent");
+    else if ((etat.agent.permanent || "non") !== "oui") vFlux[i] = v(V.ERREUR, "un agent interrogé doit tourner en continu : mettre « Permanent : oui »");
+  });
   const nbCle = etat.flux.filter(avecCle).length;
-  if (nbCle > 8) etat.flux.forEach((f, i) => { if (avecCle(f) && vFlux[i].niveau !== V.ERREUR) vFlux[i] = v(V.ERREUR, "8 flux avec clé au plus par agent"); });
+  if (nbCle > 8) etat.flux.forEach((f, i) => { if (avecCle(f) && vFlux[i].niveau !== V.ERREUR) vFlux[i] = v(V.ERREUR, "8 flux avec clé maximum par agent"); });
 
   const bloquants = [], revue = [];
   const nomChamp = { empreinte: "empreinte du fichier", agent: "nom de l'agent", version: "version", image: "image", commande: "commande", memoire: "limite de mémoire", cpu: "limite de processeurs", processus: "limite de processus", tmp: "limite de /tmp" };
@@ -530,7 +579,7 @@ function evaluer(etat) {
   etat.flux.forEach((f, i) => {
     const r = vFlux[i], nom = f.nom || f.destination || `flux ${i + 1}`;
     if (r.niveau === V.PERMIS) return;
-    const generable = avecCle(f) && r.niveau === V.DEMANDE; // API avec clé sans action : le kit l'accepte
+    const generable = (avecCle(f) || f.type === "entrant") && r.niveau === V.DEMANDE; // le kit les accepte (revue SOC)
     if (r.niveau === V.ERREUR || r.niveau === V.INTERDIT || r.niveau === V.PASENCORE || !generable) bloquants.push(`flux « ${nom} » : ${r.raison}`);
     else revue.push(`flux « ${nom} » : ${r.raison}`);
   });
@@ -548,7 +597,7 @@ function evaluer(etat) {
     else bloquants.push(`lecture « ${nom} » : ${r.raison}`);
   });
 
-  const generes = etat.flux.filter((f, i) => avecCle(f) && (vFlux[i].niveau === V.PERMIS || vFlux[i].niveau === V.DEMANDE)).map(f => f.id);
+  const generes = etat.flux.filter((f, i) => (avecCle(f) || f.type === "entrant") && (vFlux[i].niveau === V.PERMIS || vFlux[i].niveau === V.DEMANDE)).map(f => f.id);
   return { agent, vFlux, vActions, vLecture, bloquants, revue, yaml: construireYAML(etat, generes, vActions) };
 }
 
@@ -580,12 +629,18 @@ function construireYAML(etat, generes, vActions) {
   }
   L.push("");
   L.push("flux:");
-  for (const f of etat.flux.filter(x => generes.includes(x.id))) {
-    const u = hoteDe(f.destination);
+  const ordre = etat.flux.filter(x => generes.includes(x.id));
+  for (const f of ordre.filter(x => x.type !== "entrant").concat(ordre.filter(x => x.type === "entrant"))) {
     L.push(`  - nom: ${f.nom || ""}`);
-    L.push(`    vers: ${u ? "https://" + u.hote : (f.destination || "")}`);
-    L.push("    authentification: cle-api");
-    L.push(`    variable: ${f.variable || ""}`);
+    if (f.type === "entrant") {
+      L.push(`    entrant: ${String(f.port).trim()}   # port d'écoute de l'agent, joint seulement par la porte d'entrée de HAS`);
+      L.push("    authentification: cle-api");
+    } else {
+      const u = hoteDe(f.destination);
+      L.push(`    vers: ${u ? "https://" + u.hote : (f.destination || "")}`);
+      L.push("    authentification: cle-api");
+      L.push(`    variable: ${f.variable || ""}`);
+    }
     const acts = etat.actions.filter((x, i) => x.flux === f.id && vActions[i].niveau === V.PERMIS);
     if (acts.length) {
       L.push("    actions:");
@@ -605,8 +660,39 @@ function construireYAML(etat, generes, vActions) {
 const FLUX_CONNUS = {
   scaleway: { libelle: "LLM Scaleway (Generative APIs) — prouvé le 27/11",
               flux: { type: "api-cle", destination: "https://api.scaleway.ai", port: "443", auth: "cle-api", nom: "scaleway", variable: "SCALEWAY_API_KEY" },
+              actions: [{ description: "générer une réponse (chat)", methode: "POST", chemin: "/v1/chat/completions" }] },
+  mistral:  { libelle: "LLM Mistral (API) — prouvé le 01/12",
+              flux: { type: "api-cle", destination: "https://api.mistral.ai", port: "443", auth: "cle-api", nom: "mistral", variable: "MISTRAL_API_KEY" },
               actions: [{ description: "générer une réponse (chat)", methode: "POST", chemin: "/v1/chat/completions" }] }
 };
+
+// Liste des flux connus ajoutés par l'utilisateur : [{ flux: {type, destination, port, auth, nom, variable}, actions: [{description, methode, chemin}] }]
+// Gardée dans le navigateur ; partagée par un CSV au format du gabarit (lignes « flux » et « action »).
+function libelleConnu(e) {
+  const f = e.flux;
+  return `${f.nom} — ${f.type === "entrant" ? "entrant, port " + (f.port || "?") : (f.destination || "?")} (ajouté)`;
+}
+function entreeConnue(f, actions) {
+  const { type, destination, port, auth, nom, variable } = f;
+  return { flux: { type, destination: destination || "", port: port || "", auth, nom, variable: variable || "" },
+           actions: actions.map(a => ({ description: a.description || "", methode: a.methode || "", chemin: a.chemin || "" })) };
+}
+function connusVersCSV(liste) {
+  const L = ["# Flux connus — Hospital Agent Sandbox (HAS). À importer dans la page : « Gérer la liste des flux connus » puis « Importer ».",
+             "partie;type;destination;port;authentification;nom court;variable de la clé"];
+  for (const e of liste) {
+    const f = e.flux;
+    L.push(["flux", f.type, f.destination, f.port, f.auth, f.nom, f.variable].join(";"));
+    for (const a of e.actions) L.push(["action", f.nom, (a.description || "").replace(/;/g, ","), a.methode, a.chemin].join(";"));
+  }
+  return L.join("\r\n") + "\r\n";
+}
+function csvVersConnus(texte) {
+  const r = importerCSV(texte);
+  const liste = r.flux.filter(f => f.nom).map(f => entreeConnue(f, r.actions.filter(a => a.flux === f.id)));
+  const remarques = r.remarques.concat(r.flux.filter(f => !f.nom).map(() => "un flux sans nom court a été ignoré"));
+  return { liste, remarques };
+}
 
 // Les commandes pour déployer l'agent (PC puis VM), déjà remplies.
 // Le .tar : un simple nom = copié du PC (Téléchargements) dans ~ ; un chemin (avec /) = déjà sur la VM.
@@ -640,13 +726,14 @@ const GABARIT_CSV = [
   "agent;commande;;commande qui lance l'agent (la ligne CMD du Dockerfile, ex. python3 /app/main.py)",
   "agent;permanent;non;oui (tourne en continu) ou non (lancé à la demande)",
   "agent;memoire;2g;mémoire maximale (ex. 2g, 512m)",
-  "agent;cpu;2;processeurs au plus (ex. 2, 0.5)",
-  "agent;processus;256;processus au plus",
+  "agent;cpu;2;nombre maximum de processeurs (ex. 2, 0.5)",
+  "agent;processus;256;nombre maximum de processus",
   "agent;tmp;256m;taille maximale de /tmp",
   "# lecture (facultatif) : une ligne par dossier que l'agent doit lire en plus de /app, ex. lecture;/etc/python3.11",
   "partie;type;destination;port;authentification;nom court;variable de la clé",
   "flux;api-cle;https://api.scaleway.ai;443;cle-api;scaleway;SCALEWAY_API_KEY",
   "# une ligne par flux (plusieurs API avec clé possibles, la 1re est le flux principal). Types : api-cle (HTTPS sortant), base (base de données), agent (vers un autre agent), entrant, autre ; authentification : cle-api, aucune, autre",
+  "# agent interrogé (facultatif, agent permanent) : flux;entrant;;<port d'écoute de l'agent>;cle-api;<nom court>; , ex. flux;entrant;;8080;cle-api;utilisateurs;",
   "partie;nom court du flux;action en clair;méthode;chemin",
   "action;scaleway;générer une réponse;POST;/v1/chat/completions",
   "# méthode : GET, POST, PUT, PATCH ou DELETE ; chemin commençant par / (ex. /v1/chat/completions)",
@@ -739,9 +826,10 @@ function ouvrirFiche(texte) {
       dansActions = true;
     } else if (fluxCourant && dansActions && (m = /^-\s*(GET|POST|PUT|PATCH|DELETE)\s+(\S+)(?:\s*#\s*(.*))?$/.exec(l))) {
       actions.push({ id: ++id, flux: fluxCourant.id, methode: m[1], chemin: m[2], description: (m[3] || "").trim() });
-    } else if (fluxCourant && (m = /^(vers|authentification|variable):\s*(.*)$/.exec(l))) {
+    } else if (fluxCourant && (m = /^(vers|authentification|variable|entrant):\s*(.*)$/.exec(l))) {
       const v = valeur(m[2]);
-      if (m[1] === "vers") fluxCourant.destination = v;
+      if (m[1] === "entrant") { fluxCourant.type = "entrant"; fluxCourant.port = v; }
+      else if (m[1] === "vers") fluxCourant.destination = v;
       else if (m[1] === "authentification") fluxCourant.auth = v;
       else fluxCourant.variable = v;
       dansActions = false;
@@ -751,7 +839,7 @@ function ouvrirFiche(texte) {
   return { agent, flux, actions, lecture, remarques };
 }
 
-if (typeof module !== "undefined") module.exports = { verifierLecture, GABARIT_CSV, lireCSV, importerCSV, ouvrirFiche, commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V };
+if (typeof module !== "undefined") module.exports = { connusVersCSV, csvVersConnus, entreeConnue, libelleConnu, verifierEntrant, verifierLecture, GABARIT_CSV, lireCSV, importerCSV, ouvrirFiche, commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V };
 
 
 // ======================================================================= INTERFACE
@@ -779,12 +867,25 @@ if (typeof document !== "undefined") (function () {
       <td data-libelle="Nom court"><input data-k="nom" class="mono" placeholder="ex. scaleway" aria-label="Nom court"></td>
       <td data-libelle="Variable de la clé"><input data-k="variable" class="mono" placeholder="ex. SCALEWAY_API_KEY" aria-label="Variable de la clé"></td>
       <td class="vd" data-libelle="Verdict"></td>
-      <td><button type="button" class="suppr" title="Retirer ce flux" aria-label="Retirer ce flux">×</button></td>`;
+      <td><button type="button" class="garder" title="Garder ce flux et ses actions dans la liste des flux connus">Garder</button><button type="button" class="suppr" title="Retirer ce flux" aria-label="Retirer ce flux">×</button></td>`;
+    tr.querySelector(".garder").addEventListener("click", () => garderConnu(f));
     for (const el of tr.querySelectorAll("[data-k]")) {
       el.value = f[el.dataset.k] ?? el.value;
       el.addEventListener("input", () => { f[el.dataset.k] = el.value.trim(); rafraichir(); });
       el.addEventListener("change", () => { f[el.dataset.k] = el.value.trim(); rafraichir(); });
     }
+    const adapter = () => {
+      const entrant = f.type === "entrant";
+      const dest = tr.querySelector('[data-k="destination"]'), varb = tr.querySelector('[data-k="variable"]'), port = tr.querySelector('[data-k="port"]');
+      dest.disabled = varb.disabled = entrant;
+      dest.placeholder = entrant ? "la porte d'entrée de HAS" : "ex. https://api.exemple.fr";
+      varb.placeholder = entrant ? "gérée par HAS" : "ex. SCALEWAY_API_KEY";
+      port.placeholder = entrant ? "ex. 8080" : "443";
+      port.setAttribute("aria-label", entrant ? "Port d'écoute de l'agent" : "Port");
+      if (entrant) { dest.value = ""; varb.value = ""; f.destination = ""; f.variable = ""; }
+    };
+    tr.querySelector('[data-k="type"]').addEventListener("change", adapter);
+    adapter();
     tr.querySelector(".suppr").addEventListener("click", () => { etat.flux = etat.flux.filter(x => x !== f); tr.remove(); rafraichir(); });
     $("flux").appendChild(tr);
   }
@@ -886,6 +987,9 @@ if (typeof document !== "undefined") (function () {
     const c = commandesDeploiement(etat.agent, { cle: $("cle-ssh").value, vm: $("vm").value });
     $("cmd-pc").textContent = c.pc;
     $("cmd-vm").textContent = r.bloquants.length ? "La commande apparaîtra quand les points à régler seront corrigés." : c.vm;
+    const interroge = etat.flux.some(f => f.type === "entrant");
+    $("bloc-acces").classList.toggle("cache", !interroge);
+    $("cmd-acces").textContent = `sudo has acces ${etat.agent.agent || "<agent>"}`;
     $("yaml").textContent = r.yaml;
     $("telecharger").disabled = r.bloquants.length > 0;
     $("telecharger").title = r.bloquants.length ? "Réglez d'abord les points listés au-dessus" : "";
@@ -895,7 +999,42 @@ if (typeof document !== "undefined") (function () {
 
   function ajouterFlux(f) { f = Object.assign({ id: ++compteur, type: "api-cle", destination: "", port: "443", auth: "cle-api", nom: "", variable: "" }, f || {}); etat.flux.push(f); ligneFlux(f); return f; }
   function ajouterAction(a) { a = Object.assign({ id: ++compteur, flux: etat.flux.length ? etat.flux[0].id : "", description: "", methode: "", chemin: "" }, a || {}); etat.actions.push(a); ligneAction(a); return a; }
+  // ---- Flux connus ajoutés par l'utilisateur (gardés dans ce navigateur)
+  function lireConnus() { try { const l = JSON.parse(localStorage.getItem("has-flux-connus") || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+  function ecrireConnus(l) { try { localStorage.setItem("has-flux-connus", JSON.stringify(l)); return true; } catch (e) { return false; } }
+  function direConnus(texte, ko) { const m = $("message-connus"); m.textContent = texte; m.className = ko ? "ko" : "ok"; }
+  function majConnus() {
+    const sel = $("flux-connu"), liste = lireConnus();
+    sel.innerHTML = '<option value="">Ajouter un flux connu…</option>';
+    for (const [k, c] of Object.entries(FLUX_CONNUS)) sel.insertAdjacentHTML("beforeend", `<option value="${k}">${echap(c.libelle)}</option>`);
+    liste.forEach((e, i) => sel.insertAdjacentHTML("beforeend", `<option value="u:${i}">${echap(libelleConnu(e))}</option>`));
+    const ul = $("liste-connus");
+    ul.innerHTML = liste.length ? "" : '<li class="dit">Aucun flux ajouté pour l\'instant.</li>';
+    liste.forEach((e, i) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<span>${echap(libelleConnu(e))} — ${e.actions.length} action(s)</span><button type="button" class="suppr" title="Retirer de la liste" aria-label="Retirer ${echap(e.flux.nom)} de la liste">×</button>`;
+      li.querySelector("button").addEventListener("click", () => {
+        const l = lireConnus(); l.splice(i, 1); ecrireConnus(l); majConnus(); direConnus(`« ${e.flux.nom} » retiré de la liste.`);
+      });
+      ul.appendChild(li);
+    });
+  }
+  function garderConnu(f) {
+    if (!f.nom) { direConnus("Donnez d'abord un nom court à ce flux (ex. mistral), puis « Garder ».", true); return; }
+    const l = lireConnus(), e = entreeConnue(f, etat.actions.filter(a => String(a.flux) === String(f.id)));   // le menu des actions donne l'identifiant en texte
+    const i = l.findIndex(x => x.flux.nom === f.nom);
+    if (i >= 0 && !confirm(`« ${f.nom} » est déjà dans la liste : le remplacer par ce flux et ses ${e.actions.length} action(s) ?`)) return;
+    if (i >= 0) l[i] = e; else l.push(e);
+    if (!ecrireConnus(l)) { direConnus("Ce navigateur ne permet pas de garder la liste (stockage désactivé).", true); return; }
+    majConnus(); direConnus(`« ${f.nom} » gardé dans la liste des flux connus, avec ${e.actions.length} action(s).`);
+  }
   function ajouterConnu(cle) {
+    if (String(cle).startsWith("u:")) {
+      const e = lireConnus()[+cle.slice(2)]; if (!e) return;
+      const f = ajouterFlux(Object.assign({}, e.flux));
+      for (const a of e.actions) ajouterAction(Object.assign({ flux: f.id }, a));
+      return;
+    }
     const c = FLUX_CONNUS[cle]; if (!c) return;
     const f = ajouterFlux(Object.assign({}, c.flux));
     for (const a of c.actions) ajouterAction(Object.assign({ flux: f.id }, a));
@@ -925,7 +1064,32 @@ if (typeof document !== "undefined") (function () {
   }
 
   // ---- Boutons
-  for (const [k, c] of Object.entries(FLUX_CONNUS)) $("flux-connu").insertAdjacentHTML("beforeend", `<option value="${k}">${echap(c.libelle)}</option>`);
+  majConnus();
+  $("gerer-connus").addEventListener("click", () => {
+    const p = $("panneau-connus"), ouvert = p.classList.toggle("cache") === false;
+    $("gerer-connus").setAttribute("aria-expanded", String(ouvert));
+  });
+  $("exporter-connus").addEventListener("click", () => {
+    const l = lireConnus();
+    if (!l.length) { direConnus("La liste est vide : rien à exporter.", true); return; }
+    telechargerTexte("flux-connus-HAS.csv", connusVersCSV(l), "text/csv;charset=utf-8");
+  });
+  $("importer-connus").addEventListener("click", () => $("f-connus").click());
+  $("f-connus").addEventListener("change", () => {
+    const fi = $("f-connus").files[0]; if (!fi) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const res = csvVersConnus(r.result), l = lireConnus();
+        for (const e of res.liste) { const i = l.findIndex(x => x.flux.nom === e.flux.nom); if (i >= 0) l[i] = e; else l.push(e); }
+        if (!ecrireConnus(l)) throw new Error("stockage désactivé dans ce navigateur");
+        majConnus();
+        direConnus(`« ${fi.name} » : ${res.liste.length} flux ajouté(s) ou mis à jour dans la liste.` + (res.remarques.length ? " À vérifier : " + res.remarques.join(" ; ") : ""), res.remarques.length > 0);
+      } catch (e) { direConnus(`Impossible de lire « ${fi.name} » : ${e.message}`, true); }
+      $("f-connus").value = "";
+    };
+    r.readAsText(fi, "utf-8");
+  });
   $("flux-connu").addEventListener("change", (e) => { ajouterConnu(e.target.value); e.target.value = ""; rafraichir(); });
   $("ajout-flux").addEventListener("click", () => { ajouterFlux(); rafraichir(); });
   $("ajout-action").addEventListener("click", () => { ajouterAction(); rafraichir(); });

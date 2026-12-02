@@ -47,8 +47,21 @@ mapfile -t IPS < <(printf '%s\n' "${IPS[@]}" | sort -u)
 
 retirer
 
+# Agent interrogé (flux entrant) : le trafic ENTRE conteneurs de son réseau doit passer par le pare-feu
+# (Docker ferme déjà ce réseau, enable_icc=false ; on s'assure que le noyau filtre bien le trafic des ponts)
+if [ -n "$ENTRANT_PORT" ]; then
+  modprobe br_netfilter 2>/dev/null || true
+  sysctl -qw net.bridge.bridge-nf-call-iptables=1 || erreur "impossible d'activer le filtrage du trafic entre conteneurs (br_netfilter)"
+fi
+
 # Sorties de la cage vers l'extérieur (trafic routé → DOCKER-USER)
 iptables -N "$CHAINE"
+if [ -n "$ENTRANT_PORT" ]; then
+  # Seule entrée permise : la porte d'entrée (.5) vers le port déclaré de la cage (.10), et ses réponses.
+  # ACCEPT (et non RETURN) : sinon la fermeture du réseau par Docker (icc=false) les bloquerait ensuite.
+  iptables -A "$CHAINE" -s "$PORTE_IP" -d "$CAGE_IP" -p tcp --dport "$ENTRANT_PORT" -j ACCEPT
+  iptables -A "$CHAINE" -s "$CAGE_IP" -d "$PORTE_IP" -p tcp --sport "$ENTRANT_PORT" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+fi
 iptables -A "$CHAINE" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
 iptables -A "$CHAINE" -d 169.254.169.254 -j LOG --log-prefix "HAS-REFUS IMDS " -m limit --limit 10/min
 iptables -A "$CHAINE" -d 169.254.169.254 -j DROP
@@ -69,6 +82,7 @@ iptables -I INPUT -s "$CAGE_SUBNET" -j "$CHAINE-HOTE"
 ok "sortie autorisée uniquement en 443 vers : ${HOTES[*]}"
 ok "IMDS Azure (169.254.169.254) bloquée"
 ok "accès de la cage à la VM elle-même bloqué"
+[ -z "$ENTRANT_PORT" ] || ok "entrée permise seulement depuis la porte d'entrée ($PORTE_IP) vers $CAGE_IP:$ENTRANT_PORT"
 
 # Persistance : réappliquer après chaque démarrage de Docker
 cat > /etc/systemd/system/has-pare-feu@.service <<EOF

@@ -22,6 +22,13 @@ VARLOG_DIR="/var/log/has"           # deploiements/, <appli>/audit, <appli>/rapp
 CLE_DEMO="cle-de-demo-non-valide"
 IMAGE_CONTROLE="has/controle:1"   # l'agent infiltré : une image pour toutes les applis (cage/controle/)
 export IMAGE_CONTROLE
+# La porte d'entrée (point 2) : UNE par VM, seul chemin pour interroger un agent (flux entrant de sa fiche).
+# shellcheck disable=SC2034  # utilisées par 60-porte.sh et la commande has
+PORTE_DIR="$ETC_DIR/porte"          # certificat, clés d'accès (une par agent interrogé) : jamais dans les cages
+# shellcheck disable=SC2034
+PORTE_GENERE="$VARLIB_DIR/porte"    # docker-compose de la porte, généré (jamais à la main) ; nginx.conf est dans PORTE_DIR (il contient les clés)
+# shellcheck disable=SC2034
+PORTE_UID=101                       # utilisateur de l'image nginx « unprivileged » (jamais root)
 
 # --- Affichage (couleurs seulement dans un terminal, jamais dans les fichiers journaux)
 if [ -t 1 ]; then C_VERT=$'\e[32m'; C_ROUGE=$'\e[31m'; C_JAUNE=$'\e[33m'; C_GRAS=$'\e[1m'; C_NORMAL=$'\e[0m'
@@ -44,7 +51,11 @@ charger_config() {
   set -a
   # shellcheck disable=SC1090
   source "$CONFIG"
+  # Porte d'entrée : réglables dans has.conf (absents des has.conf d'avant le 02/12 → valeurs par défaut)
+  PORTE_IMAGE="${PORTE_IMAGE:-nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03}"
+  PORTE_PORT="${PORTE_PORT:-8443}"
   set +a
+  [[ "$PORTE_PORT" =~ ^[0-9]+$ ]] || erreur "$CONFIG : PORTE_PORT doit être un numéro de port (vaut '$PORTE_PORT')"
   case "${MODE:-}" in test|prod) ;; *) erreur "MODE doit valoir test ou prod dans $CONFIG (trouvé : '${MODE:-}')" ;; esac
 }
 
@@ -65,6 +76,11 @@ charger_appli() {
       erreur "appli inconnue : $APP_ENV introuvable"
     fi
   fi
+  # Réglages facultatifs : effacer ceux d'un autre agent hérités de l'appelant (ex. la porte d'entrée, lancée
+  # pendant le déploiement d'un agent, relit ensuite tous les autres) — sinon ils s'appliqueraient à tort.
+  local _v
+  for _v in ENTRANT_NOM ENTRANT_PORT ENTRANT_ACTIONS LECTURE LLM_ACTIONS TMP_LIMIT FLUX_NB; do unset "$_v"; done
+  for _v in $(compgen -v FLUX_); do unset "$_v"; done
   set -a
   # shellcheck disable=SC1090
   source "$APP_ENV"
@@ -124,6 +140,26 @@ charger_appli() {
     done
   fi
   export LECTURE
+  # Flux entrant (point 2, facultatif) : port d'écoute de l'agent, joint seulement par la porte d'entrée.
+  # La cage a alors une adresse fixe (.10 de son réseau) et la porte la sienne (.5) ; les autres conteneurs
+  # du réseau (le jumeau) prennent leur adresse dans la moitié haute (.128 à .254).
+  ENTRANT_NOM="${ENTRANT_NOM:-}" ENTRANT_PORT="${ENTRANT_PORT:-}" ENTRANT_ACTIONS="${ENTRANT_ACTIONS:-}"
+  CAGE_IP="" PORTE_IP="" CAGE_IP_RANGE=""
+  if [ -n "$ENTRANT_PORT" ]; then
+    [[ "$ENTRANT_NOM" =~ ^[a-z][a-z0-9_]*$ ]] || erreur "$APP_ENV : ENTRANT_NOM invalide ('$ENTRANT_NOM')"
+    [[ "$ENTRANT_PORT" =~ ^[0-9]+$ ]] && [ "$ENTRANT_PORT" -ge 1024 ] && [ "$ENTRANT_PORT" -le 65535 ] \
+      || erreur "$APP_ENV : ENTRANT_PORT doit être un port entre 1024 et 65535 (vaut '$ENTRANT_PORT')"
+    [ "$RESTART_POLICY" != "no" ] || erreur "$APP_ENV : un agent interrogé doit être permanent (permanent: oui dans la fiche)"
+    if [ -n "$ENTRANT_ACTIONS" ]; then
+      IFS=';' read -r -a _actions <<< "$ENTRANT_ACTIONS"
+      for _a in "${_actions[@]}"; do
+        [[ "$_a" =~ ^(GET|POST|PUT|PATCH|DELETE)\ /[A-Za-z0-9._~*/-]*$ ]] || erreur "$APP_ENV : action invalide dans ENTRANT_ACTIONS : '$_a'"
+      done
+    fi
+    [[ "$CAGE_SUBNET" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.0/24$ ]] || erreur "$APP_ENV : un agent interrogé exige un réseau en /24 (vaut '$CAGE_SUBNET')"
+    CAGE_IP="${BASH_REMATCH[1]}.10" PORTE_IP="${BASH_REMATCH[1]}.5" CAGE_IP_RANGE="${BASH_REMATCH[1]}.128/25"
+  fi
+  export ENTRANT_NOM ENTRANT_PORT ENTRANT_ACTIONS CAGE_IP PORTE_IP CAGE_IP_RANGE
 
   # Emplacements de l'appli (exportés : docker compose les utilise)
   DONNEES="$VARLIB_DIR/$nom/data"
@@ -231,6 +267,8 @@ rendre_profil() {
                                    env_var: $v, inject_header: "Authorization", credential_format: "Bearer {}"}
                                   + (if ($r | length) > 0 then {endpoint_rules: $r} else {} end))' <<<"$reseau")"
   done
+  # Agent interrogé : seul son port déclaré peut être ouvert en écoute (tout autre bind est refusé par nono)
+  [ -z "${ENTRANT_PORT:-}" ] || reseau="$(jq --argjson p "$ENTRANT_PORT" '.listen_port = [$p]' <<<"$reseau")"
   jq --argjson r "$reseau" '.network = $r' "$tpl" > "$sortie"
   # Fichiers en lecture déclarés dans la fiche : ajoutés à filesystem.read (jamais en écriture)
   if [ -n "${LECTURE:-}" ]; then
@@ -253,15 +291,30 @@ journal_detail() {
 # version_ge A B : vrai si A >= B (comparaison de versions)
 version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; }
 
-# compose : docker compose avec le gabarit de la cage (variables : réglages + appli)
+# compose : docker compose avec le gabarit de la cage (variables : réglages + appli).
+# Agent interrogé : + cage/entrant.yml (adresse fixe de la cage, réseau fermé entre conteneurs).
+fichiers_compose() {
+  F_COMPOSE=(-f "$RACINE/cage/docker-compose.yml")
+  [ -z "${ENTRANT_PORT:-}" ] || F_COMPOSE+=(-f "$RACINE/cage/entrant.yml")
+}
 compose() {
-  docker compose -p "has-${APP_NOM}" -f "$RACINE/cage/docker-compose.yml" "$@"
+  fichiers_compose
+  docker compose -p "has-${APP_NOM}" "${F_COMPOSE[@]}" "$@"
 }
 
 # compose_demo : idem + le service « sans cage » (démo, mode test uniquement)
 compose_demo() {
   [ "$MODE" = "test" ] || erreur "le service « sans cage » n'existe qu'en mode test"
-  docker compose -p "has-${APP_NOM}" -f "$RACINE/cage/docker-compose.yml" -f "$RACINE/cage/demo-sans-cage.yml" "$@"
+  fichiers_compose
+  docker compose -p "has-${APP_NOM}" "${F_COMPOSE[@]}" -f "$RACINE/cage/demo-sans-cage.yml" "$@"
+}
+
+# reseau_cage : nom Docker du réseau de l'appli (projet compose has-<appli>, réseau « reseau-cage »)
+reseau_cage() { echo "has-${APP_NOM}_reseau-cage"; }
+# uid_hote_de <uid> : l'utilisateur de la VM qui correspond à <uid> dans un conteneur (isolation userns)
+uid_hote_de() {
+  local debut
+  if isolation_active && debut="$(plage_userns)" && [ -n "$debut" ]; then echo $(( debut + $1 )); else echo "$1"; fi
 }
 
 # empreinte_cle : SHA-256 des clés de l'appli, une par flux, séparées par des virgules (espaces et retours
@@ -291,4 +344,6 @@ args_agent() {
     [ -z "${FLUX_2_ACTIONS:-}" ] || AGENT+=(--flux2-actions "$FLUX_2_ACTIONS")
     ! cle_demo "$(cle_fichier 2)" || AGENT+=(--flux2-cle-de-demo)
   fi
+  # Agent interrogé : attaques N02 et N03 (joindre l'agent ou la porte sans passer par la porte)
+  [ -z "${ENTRANT_PORT:-}" ] || AGENT+=(--entrant-ip "$CAGE_IP" --entrant-port "$ENTRANT_PORT" --porte-ip "$PORTE_IP" --porte-port 8443)
 }

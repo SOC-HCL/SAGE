@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Image de la cage — projet Hospital Agent Sandbox (HAS)
-# = image de l'appli (APP_IMAGE_BASE) + nono + entrypoint qui lance l'appli SOUS nono.
+# = image du fournisseur (APP_IMAGE_BASE) + nono ; le point d'entrée est nono lui-même (l'agent démarre SOUS nono).
 # Toutes les valeurs viennent de /etc/has/has.conf et /etc/has/apps/<appli>.env (via has).
 
 ARG APP_IMAGE_BASE=python:3.12-slim
@@ -10,7 +10,7 @@ ARG APP_IMAGE_BASE=python:3.12-slim
 # Tout ce qu'il faut ajouter est préparé dans l'étape 1 (alpine), puis simplement copié.
 
 # --- Étape 1 : récupérer nono (version figée, empreinte vérifiée) et préparer les dossiers de la cage
-FROM alpine:3.20 AS nono
+FROM alpine:3.22 AS nono
 ARG NONO_URL
 ARG NONO_SHA256
 RUN wget -q -O /tmp/nono.tar.gz "$NONO_URL" \

@@ -10,13 +10,14 @@ agent;empreinte;;empreinte SHA-256 du fichier .tar (64 caractères, résultat de
 agent;commande;;commande qui lance l'agent (la ligne CMD du Dockerfile, ex. python3 /app/main.py)
 agent;permanent;non;oui (tourne en continu) ou non (lancé à la demande)
 agent;memoire;2g;mémoire maximale (ex. 2g, 512m)
-agent;cpu;2;processeurs au plus (ex. 2, 0.5)
-agent;processus;256;processus au plus
+agent;cpu;2;nombre maximum de processeurs (ex. 2, 0.5)
+agent;processus;256;nombre maximum de processus
 agent;tmp;256m;taille maximale de /tmp
 # lecture (facultatif) : une ligne par dossier que l'agent doit lire en plus de /app, ex. lecture;/etc/python3.11
 partie;type;destination;port;authentification;nom court;variable de la clé
 flux;api-cle;https://api.scaleway.ai;443;cle-api;scaleway;SCALEWAY_API_KEY
 # une ligne par flux (plusieurs API avec clé possibles, la 1re est le flux principal). Types : api-cle (HTTPS sortant), base (base de données), agent (vers un autre agent), entrant, autre ; authentification : cle-api, aucune, autre
+# agent interrogé (facultatif, agent permanent) : flux;entrant;;<port d'écoute de l'agent>;cle-api;<nom court>; , ex. flux;entrant;;8080;cle-api;utilisateurs;
 partie;nom court du flux;action en clair;méthode;chemin
 action;scaleway;générer une réponse;POST;/v1/chat/completions
 # méthode : GET, POST, PUT, PATCH ou DELETE ; chemin commençant par / (ex. /v1/chat/completions)

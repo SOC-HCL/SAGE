@@ -22,9 +22,10 @@ INSTALLER LA VM
 
 TENIR LA VM À JOUR
   has versions                   ce qui est installé et ce qui est disponible (kit, nono, Docker, Debian) — ne modifie rien
-  has maj [--sans-systeme] [--sans-nono]
-                                 mettre à jour les outils : Debian, Docker, nono ; reconstruire les cages ;
-                                 contrôler tous les agents ; retour au nono précédent si une cage ne tient plus
+  has maj [--sans-systeme] [--sans-nono] [--sans-porte]
+                                 mettre à jour les outils : Debian, Docker, nono, nginx de la porte d'entrée ;
+                                 reconstruire les cages ; contrôler tous les agents ; retour aux versions
+                                 précédentes de nono et nginx si une cage ou la porte ne tient plus
 
 GÉRER LES APPLIS
   has ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
@@ -37,6 +38,9 @@ GÉRER LES APPLIS
   has demarrer <appli>           démarrer une appli permanente déjà déployée
   has arreter <appli>            arrêter une appli, ou interrompre un « lancer » en cours (rien n'est supprimé)
   has retirer <appli>            retirer une appli de la VM (garde réglages, clé, données, journaux)
+  has acces <appli> [--nouvelle-cle]
+                                 agent interrogé : son adresse par la porte d'entrée, ses actions et sa clé d'accès
+  has certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par les HCL)
 
 OBSERVER ET PROUVER
   has etat                       tableau de bord : Docker, isolation, et pour chaque appli
@@ -89,18 +93,21 @@ sudo has versions
 EOF
     ;;
     maj) cat <<'EOF'
-sudo has maj [--sans-systeme] [--sans-nono] [--accepter-sans-empreinte]
+sudo has maj [--sans-systeme] [--sans-nono] [--sans-porte] [--accepter-sans-empreinte]
   Met à jour les OUTILS du kit, dans l'ordre, et s'arrête au premier problème :
     1. le système : Debian et Docker (apt), et active les mises à jour de sécurité automatiques ;
        si Docker est figé dans has.conf (DOCKER_VERSION), il n'est pas changé ;
     2. nono : si une version plus récente est publiée, elle est téléchargée et son empreinte vérifiée
        (publiée par nono) ; has.conf est mis à jour (l'ancien est gardé en copie datée) ;
-    3. reconstruit les cages de tous les agents (deployer) ;
-    4. relance l'agent infiltré contre tous les agents (controler).
-  Si une cage ne tient plus avec le nouveau nono : retour automatique au nono précédent, cages
-  reconstruites et recontrôlées. Le kit lui-même (/opt/has) se met à jour à la main (has.zip).
+       la porte d'entrée (s'il y en a une) : si une nginx STABLE plus récente est publiée (image sans root
+       de nginx), has.conf est mis à jour avec son empreinte (PORTE_IMAGE) ;
+    3. reconstruit les cages de tous les agents et la porte d'entrée (deployer) ;
+    4. relance l'agent infiltré contre tous les agents (controler), avec les essais de la porte.
+  Si une cage ou la porte ne tient plus : retour automatique aux versions précédentes de nono et de la porte,
+  cages reconstruites et recontrôlées. Le kit lui-même (/opt/has) se met à jour à la main (has.zip).
   Mise à jour de Docker : les agents permanents s'arrêtent quelques secondes puis repartent.
   --sans-systeme : ne touche pas à Debian ni à Docker.   --sans-nono : ne change pas de nono.
+  --sans-porte : ne change pas la version de la porte d'entrée.
 EOF
     ;;
     ajouter) cat <<'EOF'
@@ -131,6 +138,29 @@ sudo has nouvelle-appli <nom>
   et ajoute l'appli à APPLIS. Nom : minuscules, chiffres, tirets (ex. assistant-cr).
   Ensuite : remplir les lignes [À REMPLIR] (image de l'éditeur, commande), puis
   « sudo has cle <nom> » et « sudo has deployer <nom> ».
+EOF
+    ;;
+    certificat) cat <<'EOF'
+sudo has certificat <fichier du certificat> <fichier de la clé privée>
+  Installe le certificat de la porte d'entrée (celui qui prouve aux appelants qu'ils parlent bien à ce serveur).
+  Sans lui, la porte utilise un certificat AUTO-SIGNÉ : chiffré, mais les appelants ont un avertissement.
+  En prod : certificat délivré par l'autorité de certification des HCL, pour le nom DNS de la VM,
+  au format PEM (fichiers .crt/.pem et .key), avec la chaîne de certification dans le fichier du certificat.
+  Vérifie avant d'installer : fichiers lisibles, certificat et clé qui vont ensemble, pas expiré
+  (avertissement s'il expire dans moins de 30 jours). L'ancien certificat est gardé en copie datée.
+  Puis redémarre la porte d'entrée. « sudo has etat » affiche la date d'expiration.
+  Exemple : sudo has certificat ~/has.crt ~/has.key
+EOF
+    ;;
+    acces) cat <<'EOF'
+sudo has acces <appli> [--nouvelle-cle]
+  Pour un agent INTERROGÉ (flux entrant de sa fiche) : ce qu'il faut donner à ceux qui l'appellent.
+  Affiche l'adresse par la porte d'entrée (https://<VM>:<PORTE_PORT>/<appli>/…), les actions permises
+  et la clé d'accès (à envoyer dans l'en-tête « Authorization: Bearer <clé> »).
+  La clé est affichée à l'écran (à transmettre à l'appelant par un canal sûr) mais jamais journalisée.
+  --nouvelle-cle : en créer une nouvelle (l'ancienne cesse aussitôt de fonctionner).
+  Un appel sans la clé, avec une mauvaise clé, une méthode ou un chemin non déclarés est refusé par la porte :
+  il n'atteint jamais l'agent.
 EOF
     ;;
     cle) cat <<'EOF'
@@ -182,7 +212,9 @@ EOF
     etat) cat <<'EOF'
 sudo has etat
   Le tableau de bord : version et mode, Docker, isolation, rotation des journaux ; puis pour chaque
-  appli : conteneur, pare-feu, clé (absente / démo / déposée), dernier rapport. Ne modifie rien.
+  appli : conteneur, pare-feu, clés (absente / démo / déposée), dernier rapport ; puis la porte
+  d'entrée (en marche ou non, version de nginx, date d'expiration du certificat). Ne modifie rien.
+  Vue Docker brute : sudo docker ps (les cages has-…, la porte has-porte).
 EOF
     ;;
     journaux) cat <<'EOF'
@@ -194,7 +226,9 @@ EOF
     traces) cat <<'EOF'
 sudo has traces <appli>
   Ce que le SOC peut exploiter, pour cette appli : refus du pare-feu (24 dernières heures),
-  sessions enregistrées par nono, derniers rapports de contrôle et de démo, derniers déploiements. Ne modifie rien.
+  sessions enregistrées par nono, appels reçus par la porte d'entrée (agent interrogé, 24 h),
+  derniers rapports de contrôle et de démo, derniers déploiements. Ne modifie rien.
+  Tous les appels de la porte : sudo docker logs has-porte
 EOF
     ;;
     diagnostic-llm) cat <<'EOF'
@@ -517,7 +551,24 @@ versions() {
     ok "mises à jour de sécurité automatiques : actives"
   else avert "mises à jour de sécurité automatiques : inactives (sudo has maj les active)"; fi
   [ -f /var/run/reboot-required ] && avert "redémarrage de la VM demandé par le système (sudo reboot, puis sudo has controler <appli>)"
+  if docker ps -a --format '{{.Names}}' | grep -qx has-porte; then
+    local p; p="$(porte_publiee)"
+    if [ -z "$p" ]; then avert "porte d'entrée : $PORTE_IMAGE ; dernière version : Docker Hub injoignable"
+    elif plus_recent "${p%% *}" "$(porte_version "$PORTE_IMAGE")"; then avert "porte d'entrée : $PORTE_IMAGE ; nginx ${p%% *} publié → sudo has maj"
+    else ok "porte d'entrée : $PORTE_IMAGE (à jour)"; fi
+  fi
   return 0
+}
+
+# porte_version <image> : la version de nginx d'une image de la porte (ex. 1.30.6)
+porte_version() { local t="${1#*:}"; t="${t%%@*}"; echo "${t%-alpine}"; }
+# porte_publiee : « version empreinte » de la dernière nginx STABLE (n° mineur pair) sans root, sur Docker Hub
+porte_publiee() {
+  local json v
+  json="$(curl -fsS --max-time 20 'https://hub.docker.com/v2/repositories/nginxinc/nginx-unprivileged/tags?name=-alpine&page_size=100' 2>/dev/null)" || return 0
+  v="$(jq -r '.results[].name' <<<"$json" | grep -E '^1\.[0-9]*[02468]\.[0-9]+-alpine$' | sed 's/-alpine$//' | sort -V | tail -n1)"
+  [ -n "$v" ] || return 0
+  echo "$v $(jq -r --arg n "$v-alpine" '.results[] | select(.name == $n) | .digest // empty' <<<"$json")"
 }
 
 # controler_tous : l'agent infiltré contre chaque agent de APPLIS ; ECHECS = ceux dont la cage ne tient pas
@@ -532,11 +583,12 @@ controler_tous() {
 
 maj() {
   charger_config
-  local systeme=1 avec_nono=1 sans_emp=0
+  local systeme=1 avec_nono=1 avec_porte=1 sans_emp=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --sans-systeme) systeme=0 ;;
       --sans-nono) avec_nono=0 ;;
+      --sans-porte) avec_porte=0 ;;
       --accepter-sans-empreinte) sans_emp=1 ;;
       *) erreur "option inconnue : $1 (voir sudo has aide maj)" ;;
     esac; shift
@@ -601,6 +653,28 @@ maj() {
     info "nono non changé (--sans-nono)"
   fi
 
+  # La porte d'entrée (seulement si elle existe) : dernière nginx stable sans root, figée par son empreinte
+  local ancienne_porte="$PORTE_IMAGE" pp
+  if [ "$avec_porte" -eq 1 ] && docker ps -a --format '{{.Names}}' | grep -qx has-porte; then
+    pp="$(porte_publiee)"
+    if [ -z "$pp" ]; then
+      avert "porte d'entrée : dernière version de nginx introuvable (Docker Hub injoignable) : $PORTE_IMAGE gardée"
+    elif ! plus_recent "${pp%% *}" "$(porte_version "$PORTE_IMAGE")"; then
+      ok "porte d'entrée : nginx $(porte_version "$PORTE_IMAGE") est à jour (dernière stable : ${pp%% *})"
+    elif [ -z "${pp#* }" ] || [ "${pp#* }" = "${pp%% *}" ]; then
+      avert "porte d'entrée : nginx ${pp%% *} publié sans empreinte : $PORTE_IMAGE gardée"
+    else
+      [ -n "$ancien_conf" ] || { ancien_conf="$CONFIG.avant-maj-$(date +%Y%m%d-%H%M%S)"; cp -p "$CONFIG" "$ancien_conf"; }
+      local nouvelle="nginxinc/nginx-unprivileged:${pp%% *}-alpine@${pp#* }"
+      if grep -q '^PORTE_IMAGE=' "$CONFIG"; then sed -i "s#^PORTE_IMAGE=.*#PORTE_IMAGE=\"$nouvelle\"#" "$CONFIG"
+      else printf '\n# Image de la porte d'"'"'entrée (nginx sans root), figée par son empreinte (mise à jour par « has maj »)\nPORTE_IMAGE="%s"\n' "$nouvelle" >> "$CONFIG"; fi
+      charger_config
+      ok "porte d'entrée : nginx $(porte_version "$ancienne_porte") → ${pp%% *} ; anciens réglages gardés : $ancien_conf"
+    fi
+  elif [ "$avec_porte" -eq 0 ]; then
+    info "porte d'entrée non changée (--sans-porte)"
+  fi
+
   titre "3/4 — Reconstruire les cages"
   if [ -z "${APPLIS// /}" ]; then ok "aucun agent sur la VM : rien à reconstruire"; return 0; fi
   deployer
@@ -612,13 +686,13 @@ maj() {
     return 0
   fi
   if [ -n "$ancien_conf" ]; then
-    avert "la cage ne tient plus pour : $ECHECS — retour à nono $ancienne"
+    avert "la cage ne tient plus pour : $ECHECS — retour à nono $ancienne et à la porte $ancienne_porte"
     cp -p "$ancien_conf" "$CONFIG"
     charger_config
     deployer
     controler_tous
     [ -z "$ECHECS" ] || erreur "même avec nono $ancienne, la cage ne tient pas pour : $ECHECS (voir les rapports : sudo has traces <appli>)"
-    erreur "nono $tag refusé : la cage ne tenait plus ; retour à nono $ancienne fait, toutes les cages tiennent"
+    erreur "mise à jour refusée : une cage ne tenait plus ; retour à nono $ancienne et à la porte $ancienne_porte fait, toutes les cages tiennent"
   fi
   erreur "après la mise à jour du système, la cage ne tient plus pour : $ECHECS (voir sudo has traces <appli>)"
 }
@@ -775,6 +849,8 @@ retirer() {
   read -rp "Retirer $APP_NOM de la VM (conteneur, réseau, pare-feu) ? Retaper son nom pour confirmer : " reponse
   [ "$reponse" = "$APP_NOM" ] || erreur "confirmation incorrecte : rien n'a été fait"
   install -d -m 700 "$SECRETS_DIR"; [ -d "$CLES_DIR" ] || install -d -m 500 "$CLES_DIR"   # monté par compose
+  # La porte d'entrée est branchée sur le réseau d'un agent interrogé : la débrancher avant de le supprimer
+  docker network disconnect -f "$(reseau_cage)" has-porte >/dev/null 2>&1 || true
   compose --profile controle down --remove-orphans
   ok "conteneur(s) et réseau de $APP_NOM supprimés"
   etape 40-pare-feu "$APP_NOM" --retirer
@@ -782,11 +858,75 @@ retirer() {
   for a in $APPLIS; do [ "$a" = "$APP_NOM" ] || liste+=("$a"); done
   changer_applis "${liste[*]:-}"
   ok "retirée de APPLIS dans $CONFIG"
+  if [ -n "$ENTRANT_PORT" ] || docker ps -a --format '{{.Names}}' | grep -qx has-porte; then
+    etape 60-porte   # la porte d'entrée sans cet agent (arrêtée s'il n'y a plus d'agent interrogé)
+  fi
   info "gardés : $APP_ENV, $SECRETS_DIR/$APP_NOM, $VARLIB_DIR/$APP_NOM, $VARLOG_DIR/$APP_NOM"
   info "image gardée : $APP_IMAGE (sudo docker image rm $APP_IMAGE pour libérer la place)"
   info "pour la remettre : sudo has deployer $APP_NOM (et la rajouter à APPLIS)"
   install -d -m 750 "$VARLOG_DIR/deploiements"
   echo "$(date -Is) appli $APP_NOM retirée par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/actions.log"
+}
+
+certificat() {
+  charger_config
+  local cert="${1:-}" cle="${2:-}"
+  [ -n "$cert" ] && [ -n "$cle" ] || erreur "usage : sudo has certificat <fichier du certificat> <fichier de la clé privée>"
+  [ -r "$cert" ] || erreur "certificat introuvable : $cert"
+  [ -r "$cle" ] || erreur "clé privée introuvable : $cle"
+  openssl x509 -in "$cert" -noout 2>/dev/null || erreur "$cert n'est pas un certificat au format PEM (-----BEGIN CERTIFICATE-----)"
+  openssl pkey -in "$cle" -noout 2>/dev/null || erreur "$cle n'est pas une clé privée au format PEM (ou elle est protégée par un mot de passe)"
+  [ "$(openssl x509 -in "$cert" -noout -pubkey | sha256sum)" = "$(openssl pkey -in "$cle" -pubout | sha256sum)" ] \
+    || erreur "le certificat et la clé ne vont pas ensemble : rien n'a été changé"
+  openssl x509 -in "$cert" -noout -checkend 0 >/dev/null || erreur "ce certificat est EXPIRÉ ($(openssl x509 -in "$cert" -noout -enddate | cut -d= -f2)) : rien n'a été changé"
+  openssl x509 -in "$cert" -noout -checkend 2592000 >/dev/null || avert "ce certificat expire dans moins de 30 jours : prévoir son renouvellement"
+  info "certificat : $(openssl x509 -in "$cert" -noout -subject | sed 's/^subject= *//')"
+  info "délivré par : $(openssl x509 -in "$cert" -noout -issuer | sed 's/^issuer= *//')"
+  info "valable jusqu'au : $(openssl x509 -in "$cert" -noout -enddate | cut -d= -f2)"
+  local tls="$PORTE_DIR/tls" u; u="$(uid_hote_de "$PORTE_UID")"
+  install -d -m 711 "$PORTE_DIR"
+  if [ -d "$tls" ]; then cp -a "$tls" "$tls.avant-$(date +%Y%m%d-%H%M%S)"; info "ancien certificat gardé : $tls.avant-…"; fi
+  install -d -m 500 -o "$u" -g "$u" "$tls"
+  install -m 400 -o "$u" -g "$u" "$cert" "$tls/cert.pem"
+  install -m 400 -o "$u" -g "$u" "$cle" "$tls/cle.pem"
+  ok "certificat installé dans $tls"
+  install -d -m 750 "$VARLOG_DIR/deploiements"
+  echo "$(date -Is) certificat de la porte installé par ${SUDO_USER:-root} ($(openssl x509 -in "$cert" -noout -subject))" >> "$VARLOG_DIR/deploiements/actions.log"
+  if docker ps -a --format '{{.Names}}' | grep -qx has-porte; then etape 60-porte
+  else info "pas encore de porte d'entrée sur la VM : il servira dès qu'un agent interrogé sera déployé"; fi
+}
+
+acces() {
+  charger_config
+  charger_appli "${1:-}"
+  [ -n "$ENTRANT_PORT" ] || erreur "$APP_NOM n'est pas interrogé : sa fiche ne déclare pas de flux entrant"
+  local f="$PORTE_DIR/cles/$APP_NOM"
+  if [ "${2:-}" = "--nouvelle-cle" ]; then
+    [ -t 0 ] || erreur "le changement de clé demande une confirmation au clavier"
+    local reponse
+    read -rp "Nouvelle clé d'accès pour $APP_NOM : l'ancienne cessera aussitôt de fonctionner. Retaper son nom pour confirmer : " reponse
+    [ "$reponse" = "$APP_NOM" ] || erreur "confirmation incorrecte : rien n'a été fait"
+    rm -f "$f"
+    etape 60-porte
+    install -d -m 750 "$VARLOG_DIR/deploiements"
+    echo "$(date -Is) nouvelle clé d'accès pour $APP_NOM par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/cles.log"
+  fi
+  [ -s "$f" ] || erreur "pas encore de clé d'accès : déployer d'abord l'agent (sudo has deployer $APP_NOM)"
+  local ip; ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  titre "Accès à $APP_NOM (flux entrant « $ENTRANT_NOM »)"
+  info "adresse : https://${ip:-<VM>}:$PORTE_PORT/$APP_NOM/<chemin>   (porte d'entrée de la VM)"
+  if [ -n "$ENTRANT_ACTIONS" ]; then
+    local a; IFS=';' read -r -a _acts <<< "$ENTRANT_ACTIONS"
+    for a in "${_acts[@]}"; do info "permis : ${a%% *} /$APP_NOM${a#* }"; done
+  else
+    avert "aucune action déclarée : tous les chemins de l'agent sont joignables"
+  fi
+  info "en-tête à envoyer : Authorization: Bearer <clé>"
+  echo
+  echo "  clé d'accès : $(cat "$f")"
+  echo
+  avert "à transmettre à l'appelant par un canal sûr ; elle n'est écrite dans aucun journal"
+  [ "$MODE" = "prod" ] || info "exemple depuis la VM : curl -k -H \"Authorization: Bearer \$(sudo cat $f)\" https://127.0.0.1:$PORTE_PORT/$APP_NOM/…"
 }
 
 # ====================================================================== OBSERVER ET PROUVER
@@ -822,11 +962,30 @@ etat() {
         elif cle_demo "$f"; then avert "clé du flux $(cle_nom "$i") : démo"
         else ok "clé du flux $(cle_nom "$i") : déposée"; fi
       done
+      if [ -n "$ENTRANT_PORT" ]; then
+        if [ -s "$PORTE_DIR/cles/$APP_NOM" ]; then ok "interrogé par la porte d'entrée : /$APP_NOM/ → port $ENTRANT_PORT (sudo has acces $APP_NOM)"
+        else ko "interrogé, mais pas de clé d'accès : sudo has deployer $APP_NOM"; fi
+      fi
       # shellcheck disable=SC2012
       local dernier; dernier="$(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n1 || true)"
       if [ -n "$dernier" ]; then info "dernier contrôle : $(basename "$dernier") — $(jq -r '.echecs' "$dernier") échec(s)"
       else info "aucun rapport"; fi ) || true
   done
+  if docker ps -a --format '{{.Names}}' | grep -qx has-porte; then
+    echo
+    echo "  ${C_GRAS}porte d'entrée${C_NORMAL}  (conteneur has-porte, port ${PORTE_PORT} de la VM)"
+    if [ "$(docker inspect -f '{{.State.Running}}' has-porte 2>/dev/null)" = "true" ]; then ok "en marche ($PORTE_IMAGE)"; else ko "arrêtée"; fi
+    local c="$PORTE_DIR/tls/cert.pem" fin
+    if [ -s "$c" ]; then
+      fin="$(openssl x509 -in "$c" -noout -enddate 2>/dev/null | cut -d= -f2)"
+      if [ "$(openssl x509 -in "$c" -noout -subject | sed 's/^subject= *//')" = "$(openssl x509 -in "$c" -noout -issuer | sed 's/^issuer= *//')" ]; then
+        if [ "$MODE" = "prod" ]; then ko "certificat AUTO-SIGNÉ (jusqu'au $fin) : en prod, installer celui des HCL (sudo has certificat …)"
+        else info "certificat auto-signé (jusqu'au $fin) : suffisant en test ; en prod : sudo has certificat …"; fi
+      elif ! openssl x509 -in "$c" -noout -checkend 0 >/dev/null; then ko "certificat EXPIRÉ le $fin : sudo has certificat …"
+      elif ! openssl x509 -in "$c" -noout -checkend 2592000 >/dev/null; then avert "certificat : expire le $fin (moins de 30 jours)"
+      else ok "certificat : valable jusqu'au $fin"; fi
+    fi
+  fi
 }
 
 journaux() {
@@ -860,6 +1019,12 @@ traces() {
   # shellcheck disable=SC2012  # noms de fichiers générés par le kit (date-étape-appli.log), sans espaces
   ls -1t "$VARLOG_DIR"/deploiements/*-"$APP_NOM".log "$VARLOG_DIR"/deploiements/*-tout.log "$VARLOG_DIR"/deploiements/*-deployer.log 2>/dev/null \
     | head -n 5 | xargs -r -n1 basename | sed 's/^/        /' || true
+  if [ -n "$ENTRANT_PORT" ] && docker ps -a --format '{{.Names}}' | grep -qx has-porte; then
+    local appels; appels="$(docker logs --since 24h has-porte 2>/dev/null | grep -F -e "agent=$APP_NOM " -e " /$APP_NOM/" || true)"
+    info "appels reçus par la porte d'entrée sur 24 h : $(grep -c . <<<"$appels" || true) (réponses 401, 403 ou 404 : $(grep -cE '" (401|403|404) ' <<<"$appels" || true))"
+    [ -z "$appels" ] || tail -n 5 <<<"$appels" | sed 's/^/        /'
+    info "tous les appels de la porte : sudo docker logs has-porte"
+  fi
 }
 
 diagnostic_llm() {
@@ -977,6 +1142,8 @@ case "$ACTION" in
   demarrer)        exiger_root; avec_journal demarrer demarrer "$@" ;;
   arreter)         exiger_root; avec_journal arreter arreter "$@" ;;
   retirer)         exiger_root; retirer "$@" ;;
+  acces)           exiger_root; acces "$@" ;;
+  certificat)      exiger_root; avec_journal certificat certificat "$@" ;;
   etat)            exiger_root; etat ;;
   journaux)        exiger_root; journaux "$@" ;;
   traces)          exiger_root; traces "$@" ;;
