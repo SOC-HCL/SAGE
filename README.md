@@ -291,4 +291,5 @@ cage/            gabarits de la cage : Dockerfile (image du fournisseur + nono),
                  entrant.yml (agent interrogé), demo-sans-cage.yml (démo seulement), nono-profile.tpl.json,
                  entrypoint.sh (point d'entrée de l'agent infiltré seulement)
 cage/controle/   l'agent infiltré : Dockerfile, agent_malveillant.py, diagnostic_llm.py, agent (raccourci)
+tests/           lancer.sh : les tests à passer avant chaque livraison (bash, Python, node ; ni Docker ni root)
 ```
