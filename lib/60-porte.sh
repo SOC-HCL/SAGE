@@ -28,11 +28,12 @@ COMPOSE_PORTE="$PORTE_GENERE/docker-compose.yml"
 CONF="$PORTE_DIR/nginx.conf"
 U="$(uid_hote_de "$PORTE_UID")"
 
-# --- Les agents interrogés : « nom|réseau|ip de la cage|ip de la porte|port|actions »
+# --- Les agents interrogés : « nom|réseau|ip de la cage|ip de la porte|port|actions|en-tête vers l'agent »
+# (en-tête vers l'agent : le mot de passe propre de l'agent, « secrets » de sa fiche avec « porte: basic|bearer »)
 AGENTS=()
 for a in ${APPLIS:-}; do
   ligne="$( ( charger_appli "$a" >/dev/null && [ -n "$ENTRANT_PORT" ] && \
-             echo "$APP_NOM|$(reseau_cage)|$CAGE_IP|$PORTE_IP|$ENTRANT_PORT|$ENTRANT_ACTIONS" ) || true )"
+             echo "$APP_NOM|$(reseau_cage)|$CAGE_IP|$PORTE_IP|$ENTRANT_PORT|$ENTRANT_ACTIONS|$(entete_vers_agent)" ) || true )"
   [ -z "$ligne" ] || AGENTS+=("$ligne")
 done
 
@@ -87,7 +88,7 @@ http {
   access_log /dev/stdout has;
 EOF
   for l in "${AGENTS[@]}"; do
-    IFS='|' read -r nom _ _ _ _ _ <<< "$l"
+    IFS='|' read -r nom _ _ _ _ _ _ <<< "$l"
     f="$PORTE_DIR/cles/$nom"
     if [ ! -s "$f" ]; then
       ( umask 077; openssl rand -hex 24 > "$f" )
@@ -106,7 +107,7 @@ EOF
     set $has_agent "-";
 EOF
   for l in "${AGENTS[@]}"; do
-    IFS='|' read -r nom _ ip _ port actions <<< "$l"
+    IFS='|' read -r nom _ ip _ port actions entete <<< "$l"
     var="${nom//-/_}"
     echo "    # --- $nom → $ip:$port"
     declare -A METH=(); ORDRE=()
@@ -126,7 +127,7 @@ EOF
       set \$has_agent $nom;
       if (\$cle_$var = 0) { return 401; }
       limit_except${METH[$c]} { deny all; }
-      proxy_set_header Authorization "";
+      proxy_set_header Authorization "$entete";   # clé HAS retirée ; mot de passe propre de l'agent ajouté s'il en a un
       proxy_set_header X-Forwarded-For \$remote_addr;
       proxy_http_version 1.1;
       proxy_buffering off;              # réponses transmises au fil de l'eau (un LLM écrit petit à petit)
@@ -167,12 +168,12 @@ EOF
   echo "      - $PORTE_DIR/tls:/etc/has-porte:ro"
   echo "    networks:"
   for l in "${AGENTS[@]}"; do
-    IFS='|' read -r _ reseau _ ipp _ _ <<< "$l"
+    IFS='|' read -r _ reseau _ ipp _ _ _ <<< "$l"
     echo "      $reseau: { ipv4_address: $ipp }"
   done
   echo "networks:"
   for l in "${AGENTS[@]}"; do
-    IFS='|' read -r _ reseau _ _ _ _ <<< "$l"
+    IFS='|' read -r _ reseau _ _ _ _ _ <<< "$l"
     echo "  $reseau: { external: true }"
   done
 } > "$COMPOSE_PORTE.nouveau"
@@ -189,7 +190,7 @@ fi
 branchee() {   # la porte tourne et est bien branchée sur le réseau de chaque agent interrogé
   [ "$(docker inspect -f '{{.State.Running}}' has-porte 2>/dev/null)" = "true" ] || return 1
   local res l r; res="$(docker inspect -f '{{json .NetworkSettings.Networks}}' has-porte 2>/dev/null)"
-  for l in "${AGENTS[@]}"; do IFS='|' read -r _ r _ _ _ _ <<< "$l"; grep -qF "\"$r\"" <<<"$res" || return 1; done
+  for l in "${AGENTS[@]}"; do IFS='|' read -r _ r _ _ _ _ _ <<< "$l"; grep -qF "\"$r\"" <<<"$res" || return 1; done
 }
 if cmp -s "$CONF.essai" "$CONF" && cmp -s "$COMPOSE_PORTE.nouveau" "$COMPOSE_PORTE" && branchee; then
   rm -f "$CONF.essai" "$COMPOSE_PORTE.nouveau"
@@ -205,7 +206,8 @@ fi
 [ "$(docker inspect -f '{{.State.Running}}' has-porte 2>/dev/null)" = "true" ] \
   || { docker logs --tail 20 has-porte 2>&1; erreur "la porte d'entrée ne tourne pas"; }
 for l in "${AGENTS[@]}"; do
-  IFS='|' read -r nom _ ip _ port actions <<< "$l"
-  ok "porte : https://<VM>:$PORTE_PORT/$nom/… → $ip:$port (${actions:-tous les chemins})"
+  IFS='|' read -r nom _ ip _ port actions entete <<< "$l"
+  ajout=""; [ -z "$entete" ] || ajout=" ; mot de passe propre de l'agent ajouté par la porte"
+  ok "porte : https://<VM>:$PORTE_PORT/$nom/… → $ip:$port (${actions:-tous les chemins})$ajout"
 done
 ok "porte d'entrée en service (conteneur has-porte, port $PORTE_PORT de la VM)"

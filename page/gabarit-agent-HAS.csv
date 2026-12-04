@@ -1,23 +1,50 @@
-﻿# Gabarit de fiche d'agent — Hospital Agent Sandbox (HAS). Une ligne par information ; ne pas changer la 1re colonne.
-# À renvoyer au SOC avec l'image de l'agent (fichier .tar) et, par un autre canal, l'empreinte SHA-256 du fichier.
-partie;champ;valeur;aide
-agent;nom;;minuscules, chiffres et tirets (ex. assistant-cr)
-agent;version;;ex. 1.0
-agent;image;;nom et version de l'image Docker, tels qu'ils ressortent du .tar (ex. editeur/assistant:1.0)
+﻿# Fiche d'un agent pour l'Hospital Agent Sandbox (HAS) des HCL — à remplir par le fournisseur, dans Excel.
+# Remplir la 3e colonne. Ne pas changer les deux premières. Ne jamais écrire de clé ni de mot de passe : le SOC les dépose lui-même.
+# À renvoyer avec l'image de l'agent (fichier .tar : docker save -o agent.tar editeur/agent:1.0) et, par un autre canal, son empreinte (sha256sum agent.tar).
+partie;champ;valeur;question
+agent;docker_run;;Si votre documentation donne une commande docker run pour lancer l'agent, collez-la ici telle quelle (elle pré-remplit le reste).
+agent;nom;;Nom court de l'agent (minuscules, chiffres, tirets). Ex. assistant-cr
+agent;version;;Numéro de version livré. Ex. 1.0
+agent;image;;Nom et version de l'image Docker, tels qu'ils ressortent du .tar. Ex. editeur/assistant:1.0
 agent;livraison;fichier;fichier (.tar) ou registre
-agent;fichier;;nom du fichier .tar livré (ex. assistant-cr.tar)
-agent;empreinte;;empreinte SHA-256 du fichier .tar (64 caractères, résultat de sha256sum)
-agent;commande;;commande qui lance l'agent (la ligne CMD du Dockerfile, ex. python3 /app/main.py)
-agent;permanent;non;oui (tourne en continu) ou non (lancé à la demande)
-agent;memoire;2g;mémoire maximale (ex. 2g, 512m)
-agent;cpu;2;nombre maximum de processeurs (ex. 2, 0.5)
-agent;processus;256;nombre maximum de processus
-agent;tmp;256m;taille maximale de /tmp
-# lecture (facultatif) : une ligne par dossier que l'agent doit lire en plus de /app, ex. lecture;/etc/python3.11
+agent;fichier;;Nom du fichier .tar livré. Ex. assistant-cr-1.0.tar
+agent;empreinte;;Empreinte SHA-256 du .tar (64 caractères, résultat de sha256sum)
+agent;commande;;Quelle commande lance l'agent, programme compris ? Ex. /usr/local/bin/assistant serve --port 8080
+agent;permanent;non;L'agent tourne-t-il en continu (oui) ou fait-il une tâche puis s'arrête (non) ?
+agent;memoire;2g;Mémoire dont il a besoin au maximum. Ex. 2g, 512m
+agent;cpu;2;Nombre de processeurs au maximum. Ex. 2, 0.5
+agent;processus;256;Nombre de processus au maximum (256 conseillé, 399 au plus)
+agent;tmp;256m;Taille de /tmp dont il a besoin (au plus la moitié de la mémoire)
+agent;travail;;Dossier de travail, sous /app/data (facultatif). Ex. /app/data/travail
+# Lignes facultatives, une par élément :
+#   variable;NOM;valeur          réglage non secret à lui donner. Ex. variable;XDG_CONFIG_HOME;/app/data/config
+#   secret;NOM;generee;porte;utilisateur   mot de passe de SA propre interface : NOM SEULEMENT. generee (créé par HAS) ou saisie (par le SOC) ;
+#                                           porte : aucune, bearer ou basic (ajouté à chaque requête) ; utilisateur pour basic. Ex. secret;OPENCODE_PASSWORD;generee;basic;opencode
+#   fichier;/chemin;contenu      fichier de configuration posé en lecture seule (contenu sur plusieurs lignes possible), sans aucune clé
+#   lecture;/chemin              dossier qu'il doit lire en plus de son image. Ex. lecture;/etc/python3.11
+partie;question;réponse, en clair;question
+question;destinations;;Quelles adresses Internet votre agent appelle-t-il (LLM, catalogue de modèles, mises à jour, télémétrie, extensions) ?
+question;modele;;Si aucun modèle n'est configuré, lequel utilise-t-il ? Comment fixer le modèle par défaut ?
+question;llm;;Comment lui donner l'adresse et la clé d'un LLM compatible OpenAI (variable ou fichier de configuration) ?
+question;ecoute;;Sur quelle adresse et quel port écoute-t-il ? Comment les fixer (0.0.0.0, port fixe) ?
+question;routes;;Quelles routes de son API un client appelle-t-il (méthode + chemin) ?
+question;motdepasse;;Son interface exige-t-elle un mot de passe ou un jeton ? Par quelle variable ?
+question;etat;;Où écrit-il ses fichiers (réglages, cache, base, journaux) ? Comment changer ce dossier ?
+question;coupures;;Comment couper ses mises à jour, sa télémétrie et ses téléchargements ?
+partie;question;réponse (oui ou non);question
+comportement;shell;;Exécute-t-il des commandes (shell, scripts, programmes) ?
+comportement;interface;;A-t-il une interface web ou une API à interroger ? (si oui : ligne flux entrant)
+comportement;messagerie;;Se connecte-t-il à des messageries (Telegram, Slack, Teams…) ?
+comportement;navigateur;;Pilote-t-il un navigateur (Chromium, Playwright…) ?
+comportement;installe;;Installe-t-il des paquets ou extensions au lancement ou en cours de route (npm, pip, npx, uvx…) ?
+comportement;maj;;Se met-il à jour tout seul ?
+comportement;telemetrie;;Envoie-t-il de la télémétrie ou des statistiques ?
+comportement;conteneurs;;Lance-t-il des conteneurs (Docker, Podman) ou utilise-t-il le socket Docker ?
+comportement;root;;Démarre-t-il d'habitude en root (s6, gosu, chown…) ?
 partie;type;destination;port;authentification;nom court;variable de la clé
 flux;api-cle;https://api.scaleway.ai;443;cle-api;scaleway;SCALEWAY_API_KEY
-# une ligne par flux (plusieurs API avec clé possibles, la 1re est le flux principal). Types : api-cle (HTTPS sortant), base (base de données), agent (vers un autre agent), entrant, autre ; authentification : cle-api, aucune, autre
-# agent interrogé (facultatif, agent permanent) : flux;entrant;;<port d'écoute de l'agent>;cle-api;<nom court>; , ex. flux;entrant;;8080;cle-api;utilisateurs;
+# Une ligne par connexion. Le LLM de HAS (Scaleway) est déjà là. Types : api-cle (HTTPS sortant avec clé), entrant (on interroge l'agent), base, agent, autre.
+# Agent interrogé (permanent) : flux;entrant;;<port d'écoute>;cle-api;utilisateurs;   Ex. flux;entrant;;8080;cle-api;utilisateurs;
 partie;nom court du flux;action en clair;méthode;chemin
 action;scaleway;générer une réponse;POST;/v1/chat/completions
-# méthode : GET, POST, PUT, PATCH ou DELETE ; chemin commençant par / (ex. /v1/chat/completions)
+# Une ligne par appel permis : méthode (GET, POST, PUT, PATCH, DELETE) et chemin commençant par /. * = un segment. Ex. action;utilisateurs;envoyer un message;POST;/api/session/*/prompt

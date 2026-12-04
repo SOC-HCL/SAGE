@@ -11,9 +11,12 @@ charger_appli "${1:-}"
 
 titre "50 — Déploiement : $APP_NOM (mode $MODE)"
 
+verifier_capacite deploiement   # avant de toucher à quoi que ce soit : l'agent doit tenir dans la VM
 preparer_dossiers
+preparer_secrets_agent
 rendre_profil
 ok "profil nono à jour : $GENERE/nono-profile.json"
+[ ! -f "$GENERE/compose-agent.yml" ] || ok "fichiers de configuration et dossier de travail de l'agent : $GENERE/compose-agent.yml"
 
 # --- Les clés d'API, une par flux (jamais affichées, jamais dans le kit). Vraie clé : sudo has cle <appli> [<flux>]
 U="$(uid_hote)"
@@ -61,10 +64,22 @@ fi
 if [ "$RESTART_POLICY" = "no" ]; then
   info "rien à faire tourner en permanence (RESTART_POLICY=no) : pas de service permanent."
 else
-  compose up -d cage
+  verifier_capacite lancement "$(en_mo "$MEM_LIMIT")" "has-${APP_NOM}-"   # ce qui tourne déjà + l'agent (sans son ancien conteneur)
+  REPERE="$(mktemp)"
+  # --force-recreate : le profil nono, les variables, les secrets et les fichiers de configuration sont des fichiers
+  # montés. Quand la fiche change, leur contenu change mais pas la définition du conteneur : sans recréation,
+  # Docker garderait l'agent en marche avec ses anciens réglages (vu le 04/12 avec opencode).
+  compose up -d --force-recreate cage
   sleep 3
   ETAT="$(compose ps --format '{{.State}}' cage 2>/dev/null || true)"
-  [ "$ETAT" = "running" ] && ok "service $APP_NOM démarré" || { compose logs --tail 30 cage; erreur "le service ne tourne pas (état : ${ETAT:-inconnu})"; }
+  if [ "$ETAT" = "running" ]; then
+    ok "service $APP_NOM démarré"
+  else
+    SORTIE="$(mktemp)"; compose logs --tail 40 cage 2>&1 | traduire_nono | tee "$SORTIE"
+    diagnostic_echec "$SORTIE" "$REPERE"; rm -f "$SORTIE" "$REPERE"
+    erreur "le service ne tourne pas (état : ${ETAT:-inconnu})"
+  fi
+  rm -f "$REPERE"
 fi
 
 # --- Porte d'entrée : agent interrogé (flux entrant), ou porte à mettre à jour si cet agent ne l'est plus

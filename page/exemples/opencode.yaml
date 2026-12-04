@@ -1,0 +1,97 @@
+# Fiche de l'agent opencode — produite par la page « Fiche d'agent » de HAS
+# À déposer dans /etc/has/apps/opencode.yaml, puis : sudo has generer opencode
+# livraison: fichier  fichier: opencode-2.0.11.tar  empreinte: 14894f8228abb94ba47dc7b4859698f33d56c1a3a52fae93de67cc70fb5bd803
+
+agent: opencode
+version: "2.0.11"
+image: "ghcr.io/anomalyco/opencode:2.0.11"
+commande: "/usr/local/bin/opencode serve --hostname 0.0.0.0 --port 4096"
+permanent: oui
+travail: /app/data/travail   # dossier courant de l'agent
+
+ressources:
+  memoire: "1g"
+  cpu: "2"
+  processus: "256"
+  tmp: "256m"
+
+variables:
+  HOME: "/app/data"
+  XDG_CONFIG_HOME: "/app/data/config"
+  XDG_DATA_HOME: "/app/data/share"
+  XDG_CACHE_HOME: "/app/data/cache"
+  XDG_STATE_HOME: "/app/data/state"
+  OPENCODE_DISABLE_MODELS_FETCH: "true"
+  OPENCODE_DISABLE_FREE_MODELS: "1"
+
+secrets:   # valeur créée ou saisie sur la VM, jamais ici
+  - variable: OPENCODE_PASSWORD
+    origine: generee
+    porte: basic
+    utilisateur: opencode
+
+fichiers:   # posés en lecture seule
+  - chemin: /etc/opencode/opencode.json
+    contenu: |
+      {
+        "$schema": "https://opencode.ai/config.json",
+        "update": "disable",
+        "share": "disabled",
+        "model": "scaleway/mistral-small-3.2-24b-instruct-2506",
+        "enabled_providers": [
+          "scaleway"
+        ],
+        "providers": {
+          "scaleway": {
+            "name": "Scaleway (HAS)",
+            "env": [
+              "SCALEWAY_API_KEY"
+            ],
+            "package": "@opencode/ai/providers/openai-compatible",
+            "settings": {
+              "baseURL": "{env:SCALEWAY_BASE_URL}/v1"
+            },
+            "models": {
+              "mistral-small-3.2-24b-instruct-2506": {
+                "name": "Mistral Small 3.2"
+              }
+            }
+          }
+        }
+      }
+
+flux:
+  - nom: scaleway
+    vers: https://api.scaleway.ai
+    authentification: cle-api
+    variable: SCALEWAY_API_KEY
+    actions:
+      - POST /v1/chat/completions    # générer une réponse (chat)
+  - nom: utilisateurs
+    entrant: 4096   # port d'écoute de l'agent, joint seulement par la porte d'entrée de HAS
+    authentification: cle-api
+    actions:
+      - GET /api/model    # lister les modèles
+      - GET /api/session    # lister les sessions
+      - POST /api/session    # créer une session
+      - POST /api/session/*/prompt    # envoyer un message
+      - GET /api/session/*/message    # lire les réponses
+
+comportements:   # déclarés par le fournisseur
+  shell: oui
+  interface: oui
+  messagerie: non
+  navigateur: non
+  maj: non
+  conteneurs: non
+  root: non
+
+# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
+# q.destinations: le LLM de HAS seulement. Son catalogue de modèles (models.opencode.ai) est refusé par la cage : coupé par OPENCODE_DISABLE_MODELS_FETCH
+# q.modele: sans modèle configuré, il prend le modèle gratuit hébergé par son éditeur (vu le 04/12, refusé par la cage) : modèle fixé sur Scaleway, seul fournisseur permis (enabled_providers)
+# q.llm: fichier /etc/opencode/opencode.json : fournisseur scaleway, baseURL {env:SCALEWAY_BASE_URL}/v1, clé lue dans SCALEWAY_API_KEY (jeton de remplacement)
+# q.ecoute: opencode serve --hostname 0.0.0.0 --port 4096 (opencode run tire un port au hasard : inutilisable dans la cage)
+# q.routes: GET /api/model, GET et POST /api/session, POST /api/session/{id}/prompt (corps : {"text": "…"}), GET /api/session/{id}/message ; /api/info lit les interfaces réseau : non déclarée
+# q.motdepasse: OPENCODE_PASSWORD (Basic, utilisateur opencode) : créé par HAS, ajouté par la porte d'entrée
+# q.etat: HOME et XDG_* rangés dans /app/data
+# q.coupures: "update": "disable" et "share": "disabled" dans opencode.json ; OPENCODE_DISABLE_MODELS_FETCH=true ; OPENCODE_DISABLE_FREE_MODELS=1 (masque les modèles gratuits de l’éditeur, sinon choisis par défaut)

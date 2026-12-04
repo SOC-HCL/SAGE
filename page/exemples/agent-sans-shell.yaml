@@ -1,0 +1,29 @@
+# Fiche de l'agent agent-sans-shell — produite par la page « Fiche d'agent » de HAS
+# À déposer dans /etc/has/apps/agent-sans-shell.yaml, puis : sudo has generer agent-sans-shell
+# livraison: fichier  fichier: agent-sans-shell-1.0.tar  empreinte: 
+
+agent: agent-sans-shell
+version: "1.0"
+image: "fournisseur/agent-sans-shell:1.0"
+commande: "/usr/bin/python3 /app/agent.py"
+permanent: non
+
+ressources:
+  memoire: "2g"
+  cpu: "2"
+  processus: "256"
+  tmp: "256m"
+
+lecture:   # dossiers que l'agent peut lire en plus (revue SOC)
+  - /etc/python3.11
+
+flux:
+  - nom: scaleway
+    vers: https://api.scaleway.ai
+    authentification: cle-api
+    variable: SCALEWAY_API_KEY
+    actions:
+      - POST /v1/chat/completions    # générer une réponse (chat)
+
+# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
+# q.etat: image sans shell (distroless) : Python lit sa configuration dans /etc/python3.11, déclaré en lecture

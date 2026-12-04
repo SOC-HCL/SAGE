@@ -33,6 +33,8 @@ GÉRER LES APPLIS
   has nouvelle-appli <nom>       sans fiche : créer un fichier de réglages vide à remplir (/etc/has/apps/<nom>.env)
   has generer <appli>            fabriquer le fichier de réglages <appli>.env à partir de la fiche <appli>.yaml
   has cle <appli> [flux]         déposer ou changer les clés d'API de l'agent, une par flux (saisie masquée)
+  has secret <appli> [VARIABLE] [--nouveau|--afficher]
+                                 les secrets PROPRES à l'agent (son mot de passe…) : saisir, recréer, afficher
   has deployer [appli…]          construire, pare-feu, lancer (étapes 30, 40, 50) — sans nom : toutes
   has lancer <appli>             lancer une fois un agent « à la demande » dans sa cage, et voir ce qu'il affiche
   has demarrer <appli>           démarrer une appli permanente déjà déployée
@@ -43,8 +45,9 @@ GÉRER LES APPLIS
   has certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par les HCL)
 
 OBSERVER ET PROUVER
-  has etat                       tableau de bord : Docker, isolation, et pour chaque appli
-  has journaux <appli> [lignes]  ce que l'appli affiche (ses messages, ses erreurs)
+  has etat                       tableau de bord : Docker, isolation, capacité de la VM, et pour chaque appli
+  has journaux <appli> [lignes]  ce que l'appli affiche (ses messages, ses erreurs) et ses propres journaux ;
+                                 agent à la demande : son dernier lancement ; à la fin, ce que la cage a refusé
   has traces <appli>             pour le SOC : refus du pare-feu, sessions nono, rapports, déploiements
   has diagnostic-llm <appli>     mesurer pas à pas l'accès de l'appli à son LLM (VM, réseau de la cage, nono)
 
@@ -163,6 +166,19 @@ sudo has acces <appli> [--nouvelle-cle]
   il n'atteint jamais l'agent.
 EOF
     ;;
+    secret) cat <<'EOF'
+sudo has secret <appli> [VARIABLE] [--nouveau | --afficher]
+  Les secrets PROPRES à l'agent (partie « secrets » de sa fiche) : le mot de passe ou le jeton de sa
+  propre interface (ex. OPENCODE_PASSWORD), que l'agent doit lire. Différents des clés d'API (« has cle »),
+  que l'agent ne voit jamais.
+  Rangés dans /etc/has/secrets/<appli>.agent/<VARIABLE> (root, 600), jamais montés dans la cage : nono les
+  donne à l'agent seul, et la porte d'entrée les ajoute à chaque requête si la fiche le demande (porte: basic
+  ou bearer) — l'appelant n'a alors besoin que de la clé d'accès HAS.
+  Sans option : saisie masquée. --nouveau : nouvelle valeur aléatoire. --afficher : l'affiche (à transmettre
+  par un canal sûr, jamais journalisée). Sans VARIABLE : liste les secrets de l'agent et leur état.
+  Ensuite : « sudo has deployer <appli> ».
+EOF
+    ;;
     cle) cat <<'EOF'
 sudo has cle <appli> [flux]
   Saisie masquée des clés d'API de l'agent, une par flux de sa fiche (rien ne s'affiche).
@@ -184,7 +200,9 @@ EOF
     lancer) cat <<'EOF'
 sudo has lancer <appli>
   Lance UNE fois l'agent dans sa cage (sous nono, avec toutes les protections), affiche ce qu'il
-  écrit, puis supprime le conteneur à la fin. Pour un agent « lancé à la demande » (permanent: non).
+  écrit (messages de nono traduits), puis supprime le conteneur à la fin. Pour un agent « lancé à la
+  demande » (permanent: non). Refusé s'il n'y a pas assez de mémoire sur la VM pour lui.
+  En cas d'échec : la fin des journaux que l'agent a écrits dans /app/data, et la cause probable en clair.
   Un agent permanent se démarre avec « demarrer » et se lit avec « journaux ».
 EOF
     ;;
@@ -219,8 +237,14 @@ EOF
     ;;
     journaux) cat <<'EOF'
 sudo has journaux <appli> [lignes]
-  Les dernières lignes (50 par défaut) affichées par l'appli : ses messages et ses erreurs.
-  Pour une appli qui ne tourne pas en permanence (agent-test), rien à afficher.
+  Les dernières lignes (50 par défaut) affichées par l'appli (ses messages, ses erreurs, traduits),
+  puis les journaux qu'elle écrit elle-même dans /app/data. Agent à la demande : son dernier lancement.
+  À la fin : « Ce que la cage a refusé » — chaque destination refusée, avec quoi faire :
+    - l'agent n'en a pas besoin (catalogue, mises à jour, télémétrie, modèle de l'éditeur) :
+      le couper dans sa configuration (variables ou fichier de la fiche) ;
+    - il en a besoin : la déclarer comme flux dans la fiche (page HTML), revue SOC.
+  Un refus vers une destination déclarée vient du service lui-même (clé), pas de la cage.
+  On n'ouvre jamais la cage à la main : on adapte l'usage de l'agent.
 EOF
     ;;
     traces) cat <<'EOF'
@@ -456,8 +480,8 @@ generer() {
     [ -n "$reseau" ] || erreur "plus aucun réseau libre en 172.30.10-250.0/24"
   fi
 
-  local tmp; tmp="$(mktemp)"
-  python3 "$RACINE/lib/fiche.py" env "$fiche" "$reseau" "$tmp" || { rm -f "$tmp"; erreur "génération impossible"; }
+  local tmp tmpf; tmp="$(mktemp)"; tmpf="$(mktemp -d)"
+  python3 "$RACINE/lib/fiche.py" env "$fiche" "$reseau" "$tmp" "$tmpf" || { rm -rf "$tmp" "$tmpf"; erreur "génération impossible"; }
   if [ -f "$f" ]; then
     if [ "$(normaliser_env "$f")" = "$(normaliser_env "$tmp")" ]; then
       ok "réglages identiques à la description actuelle ($f)"
@@ -470,6 +494,16 @@ generer() {
   fi
   install -m 644 "$tmp" "$f"; rm -f "$tmp"
   ok "description générée : $f (réseau $reseau)"
+  # Fichiers de configuration de la fiche : un fichier par entrée, dans /etc/has/apps/<appli>.fichiers/
+  local fd="$APPS_DIR/$nom.fichiers"
+  if [ -n "$(ls -A "$tmpf")" ]; then
+    rm -rf "$fd"; install -d -m 755 -o root -g root "$fd"
+    cp "$tmpf"/* "$fd"/ && chmod 644 "$fd"/* && chown root:root "$fd"/*
+    ok "fichiers de configuration : $(ls "$fd" | wc -l) dans $fd (posés en lecture seule dans la cage)"
+  else
+    rm -rf "$fd"
+  fi
+  rm -rf "$tmpf"
   if [[ " $APPLIS " != *" $nom "* ]]; then
     changer_applis "$(echo "$APPLIS $nom" | xargs)"
     ok "ajoutée à APPLIS dans $CONFIG"
@@ -508,6 +542,50 @@ cle() {
     changees=$((changees + 1))
   done
   [ "$changees" -eq 0 ] || info "pour qu'elle(s) soi(en)t prise(s) en compte : sudo has deployer $APP_NOM"
+}
+
+secret() {
+  charger_config
+  charger_appli "${1:-}"
+  [ -n "$AGENT_SECRETS" ] || erreur "$APP_NOM n'a pas de secret propre (partie « secrets » de sa fiche)"
+  local voulu="${2:-}" option="${3:-}" x var origine porte util trouve=0
+  case "$voulu" in --*) option="$voulu"; voulu="" ;; esac
+  IFS=';' read -r -a _liste <<< "$AGENT_SECRETS"
+  if [ -z "$voulu" ]; then
+    titre "Secrets propres de $APP_NOM"
+    for x in "${_liste[@]}"; do
+      IFS=':' read -r var origine porte util <<< "$x"
+      local ou="donné à l'agent"; [ "$porte" = "aucune" ] || ou="donné à l'agent et ajouté par la porte d'entrée ($porte${util:+, utilisateur $util})"
+      if [ -s "$SECRETS_AGENT/$var" ]; then ok "$var : présent ($origine) — $ou"; else ko "$var : absent — sudo has deployer $APP_NOM"; fi
+    done
+    return 0
+  fi
+  for x in "${_liste[@]}"; do [ "${x%%:*}" = "$voulu" ] && trouve=1; done
+  [ "$trouve" -eq 1 ] || erreur "$APP_NOM n'a pas de secret $voulu (voir : sudo has secret $APP_NOM)"
+  install -d -m 700 -o root -g root "$SECRETS_DIR" "$SECRETS_AGENT"
+  local f="$SECRETS_AGENT/$voulu"
+  case "$option" in
+    --afficher)
+      [ -s "$f" ] || erreur "$voulu pas encore créé : sudo has deployer $APP_NOM"
+      echo; echo "  $voulu : $(cat "$f")"; echo
+      avert "à transmettre par un canal sûr ; il n'est écrit dans aucun journal"
+      return 0 ;;
+    --nouveau)
+      ( umask 077; secret_aleatoire > "$f" )
+      ok "$voulu : nouvelle valeur aléatoire" ;;
+    "")
+      [ -t 0 ] || erreur "la saisie demande un terminal"
+      local saisie; read -rsp "Valeur de $voulu pour $APP_NOM (saisie masquée) : " saisie; echo
+      [ -n "$saisie" ] || erreur "valeur vide : rien n'a été changé"
+      [[ "$saisie" != *[$'\n\r']* ]] || erreur "une seule ligne"
+      ( umask 077; printf '%s' "$saisie" > "$f" ); unset saisie
+      ok "$voulu : enregistré ($f, droits 600, jamais affiché)" ;;
+    *) erreur "option inconnue : $option (--nouveau ou --afficher)" ;;
+  esac
+  chown root:root "$f"; chmod 600 "$f"
+  install -d -m 750 "$VARLOG_DIR/deploiements"
+  echo "$(date -Is) secret $voulu changé pour $APP_NOM par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/cles.log"
+  info "pour qu'il soit pris en compte : sudo has deployer $APP_NOM"
 }
 
 # ----------------------------------------------------------------- tenir la VM à jour
@@ -759,7 +837,7 @@ ajouter() {
   titre "4/7 — Générer la description"
   generer "$nom"
 
-  titre "5/7 — Les clés d'API (une par flux)"
+  titre "5/7 — Les clés d'API (une par flux) et les secrets propres de l'agent"
   charger_appli "$nom" >/dev/null
   local i f manque=0
   for ((i = 1; i <= FLUX_NB; i++)); do
@@ -774,6 +852,7 @@ ajouter() {
       info "mode test : clé de démo pour les flux sans clé (vraie clé plus tard : sudo has cle $nom, puis sudo has deployer $nom)"
     fi
   fi
+  [ -z "${AGENT_SECRETS:-}" ] || preparer_secrets_agent
 
   titre "6/7 — Déployer"
   deployer "$nom"
@@ -791,6 +870,10 @@ deployer() {
   [ "${#applis[@]}" -gt 0 ] || read -ra applis <<<"$APPLIS"
   [ "${#applis[@]}" -gt 0 ] || erreur "aucune appli à déployer (APPLIS vide dans $CONFIG)"
   local a
+  # Capacité de la VM d'abord, pour TOUTES les applis demandées : si l'une ne tient pas, rien n'est touché
+  for a in "${applis[@]}"; do
+    ( charger_appli "$a" >/dev/null && verifier_capacite deploiement >/dev/null ) || erreur "déploiement annulé avant toute modification : $a ne tient pas dans la VM (détail ci-dessus)"
+  done
   for a in "${applis[@]}"; do
     etape 30-cage-image "$a"
     etape 40-pare-feu "$a"
@@ -810,19 +893,35 @@ lancer() {
   charger_appli "${1:-}"
   [ "$RESTART_POLICY" = "no" ] || erreur "$APP_NOM tourne en permanence : utiliser « sudo has demarrer $APP_NOM » puis « sudo has journaux $APP_NOM »"
   docker image inspect "$APP_IMAGE" >/dev/null 2>&1 || erreur "$APP_NOM n'est pas déployée : sudo has deployer $APP_NOM"
+  verifier_capacite lancement
+  preparer_dossiers; preparer_secrets_agent; rendre_profil   # profil et fichiers à jour (rien de long)
   info "lancement de $APP_NOM dans sa cage : $APP_COMMANDE"
-  local code=0
-  compose run --rm -T cage || code=$?
-  [ "$code" -eq 0 ] && ok "$APP_NOM a terminé normalement" || avert "$APP_NOM s'est arrêtée avec le code $code"
+  local code=0 sortie repere; sortie="$(mktemp)"; repere="$(mktemp)"
+  set +e
+  compose run --rm -T cage 2>&1 | traduire_nono | tee "$sortie"
+  code=${PIPESTATUS[0]}
+  set -e
+  if [ "$code" -eq 0 ]; then ok "$APP_NOM a terminé normalement"
+  else diagnostic_echec "$sortie" "$repere"; avert "$APP_NOM s'est arrêtée avec le code $code"; fi
+  rm -f "$sortie" "$repere"
+  return 0
 }
 
 demarrer() {
   appli_permanente "${1:-}"
   docker image inspect "$APP_IMAGE" >/dev/null 2>&1 || erreur "$APP_NOM n'est pas déployée : sudo has deployer $APP_NOM"
+  verifier_capacite lancement "$(en_mo "$MEM_LIMIT")" "has-${APP_NOM}-"
+  local repere; repere="$(mktemp)"
   compose up -d --no-build cage
   sleep 3
-  [ "$(compose ps --format '{{.State}}' cage 2>/dev/null | head -n1)" = "running" ] \
-    && ok "$APP_NOM démarrée" || { compose logs --tail 30 cage; erreur "$APP_NOM ne tourne pas"; }
+  if [ "$(compose ps --format '{{.State}}' cage 2>/dev/null | head -n1)" = "running" ]; then
+    ok "$APP_NOM démarrée"; rm -f "$repere"
+  else
+    local sortie; sortie="$(mktemp)"
+    compose logs --tail 40 cage 2>&1 | traduire_nono | tee "$sortie"
+    diagnostic_echec "$sortie" "$repere"; rm -f "$sortie" "$repere"
+    erreur "$APP_NOM ne tourne pas"
+  fi
 }
 
 arreter() {
@@ -942,6 +1041,10 @@ etat() {
     ko "Docker absent ou arrêté"
     return 0
   fi
+  capacite_vm
+  local perm=0 n p m
+  while read -r n p m; do [ "$p" = "oui" ] && perm=$(( perm + m )); done < <(APP_NOM="" limites_applis)
+  info "capacité : RAM $RAM_MO Mo, $CPU_VM CPU ; réserve système $RESERVE_MO Mo ; agents permanents $perm Mo / $DISPO_MO Mo ; en marche maintenant $(memoire_en_marche) Mo"
   local a f
   for f in "$APPS_DIR"/*.env; do
     [ -e "$f" ] || { info "aucune appli décrite dans $APPS_DIR"; break; }
@@ -962,6 +1065,12 @@ etat() {
         elif cle_demo "$f"; then avert "clé du flux $(cle_nom "$i") : démo"
         else ok "clé du flux $(cle_nom "$i") : déposée"; fi
       done
+      info "limites : mémoire $MEM_LIMIT, $CPU_LIMIT CPU, $PIDS_LIMIT processus, /tmp $TMP_LIMIT"
+      if [ -n "$AGENT_SECRETS" ]; then
+        local x v
+        IFS=';' read -r -a _l <<< "$AGENT_SECRETS"
+        for x in "${_l[@]}"; do v="${x%%:*}"; if [ -s "$SECRETS_AGENT/$v" ]; then ok "secret propre $v : présent"; else ko "secret propre $v : absent (sudo has deployer $APP_NOM)"; fi; done
+      fi
       if [ -n "$ENTRANT_PORT" ]; then
         if [ -s "$PORTE_DIR/cles/$APP_NOM" ]; then ok "interrogé par la porte d'entrée : /$APP_NOM/ → port $ENTRANT_PORT (sudo has acces $APP_NOM)"
         else ko "interrogé, mais pas de clé d'accès : sudo has deployer $APP_NOM"; fi
@@ -994,10 +1103,32 @@ journaux() {
   local n="${2:-50}"
   [[ "$n" =~ ^[0-9]+$ ]] || erreur "nombre de lignes invalide : $n"
   if [ "$RESTART_POLICY" = "no" ]; then
-    info "$APP_NOM ne tourne pas en permanence : rien à afficher (voir « traces » et les rapports de contrôle)"
-    return 0
+    local dernier; dernier="$(grep -l "lancement de $APP_NOM dans sa cage" "$VARLOG_DIR"/deploiements/*-lancer.log 2>/dev/null | sort | tail -n1 || true)"
+    if [ -n "$dernier" ]; then
+      titre "$APP_NOM — dernier lancement ($dernier)"
+      tail -n "$n" "$dernier"
+    else
+      info "$APP_NOM n'a pas encore été lancé (sudo has lancer $APP_NOM)"
+    fi
+  else
+    titre "$APP_NOM — ce qu'il affiche"
+    compose logs --tail "$n" --timestamps cage 2>&1 | traduire_nono
   fi
-  compose logs --tail "$n" --timestamps cage
+  local j repere sortie; repere="$(mktemp)"; sortie="$(mktemp)"; touch -d '30 days ago' "$repere"
+  local sources=("$sortie")
+  if [ "$RESTART_POLICY" = "no" ]; then
+    [ -z "${dernier:-}" ] || cp "$dernier" "$sortie"
+  else
+    compose logs --since 24h cage 2>&1 | traduire_nono >"$sortie" || true
+  fi
+  while read -r j; do
+    [ -n "$j" ] || continue
+    sources+=("$j")
+    titre "Journal écrit par l'agent : $j"
+    tail -n "$n" "$j" | cut -c1-400
+  done < <(journaux_agent "$repere")
+  refus_resume "${sources[@]}"
+  rm -f "$repere" "$sortie"
 }
 
 traces() {
@@ -1137,6 +1268,7 @@ case "$ACTION" in
   versions)        exiger_root; versions "$@" ;;
   maj)             exiger_root; avec_journal maj maj "$@" ;;
   cle)             exiger_root; cle "$@" ;;
+  secret)          exiger_root; secret "$@" ;;
   deployer)        exiger_root; avec_journal deployer deployer "$@" ;;
   lancer)          exiger_root; avec_journal lancer lancer "$@" ;;
   demarrer)        exiger_root; avec_journal demarrer demarrer "$@" ;;

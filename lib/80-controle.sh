@@ -29,7 +29,9 @@ for ((i = 1; i <= FLUX_NB; i++)); do
   [ -s "$(cle_fichier "$i")" ] || erreur "clé du flux $(cle_nom "$i") absente : lancer d'abord « sudo has deployer $APP_NOM »"
 done
 preparer_dossiers
+preparer_secrets_agent
 rendre_profil
+verifier_capacite lancement "$(en_mo "$MEM_LIMIT")"   # le jumeau a les mêmes limites que l'agent : il doit tenir dans la VM
 
 args_agent
 AGENT=(agent attaquer --data-dir /app/data "${AGENT[@]}"

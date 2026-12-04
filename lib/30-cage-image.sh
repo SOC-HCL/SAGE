@@ -15,6 +15,7 @@ verifier_unicite
 ok "réseau $CAGE_SUBNET et nom propres à $APP_NOM (aucune autre appli ne les utilise)"
 
 preparer_dossiers
+preparer_secrets_agent
 rendre_profil
 ok "profil nono généré : $GENERE/nono-profile.json"
 

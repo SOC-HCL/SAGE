@@ -79,7 +79,8 @@ charger_appli() {
   # Réglages facultatifs : effacer ceux d'un autre agent hérités de l'appelant (ex. la porte d'entrée, lancée
   # pendant le déploiement d'un agent, relit ensuite tous les autres) — sinon ils s'appliqueraient à tort.
   local _v
-  for _v in ENTRANT_NOM ENTRANT_PORT ENTRANT_ACTIONS LECTURE LLM_ACTIONS TMP_LIMIT FLUX_NB; do unset "$_v"; done
+  for _v in ENTRANT_NOM ENTRANT_PORT ENTRANT_ACTIONS LECTURE LLM_ACTIONS TMP_LIMIT FLUX_NB \
+            AGENT_VARIABLES AGENT_SECRETS AGENT_FICHIERS AGENT_TRAVAIL; do unset "$_v"; done
   for _v in $(compgen -v FLUX_); do unset "$_v"; done
   set -a
   # shellcheck disable=SC1090
@@ -161,6 +162,33 @@ charger_appli() {
   fi
   export ENTRANT_NOM ENTRANT_PORT ENTRANT_ACTIONS CAGE_IP PORTE_IP CAGE_IP_RANGE
 
+  # Vrais agents (04/12) : réglages donnés à l'agent seul, secrets propres, fichiers de configuration, dossier
+  # de travail. Tous facultatifs ; écrits par « has generer » depuis la fiche (jamais à la main).
+  AGENT_VARIABLES="${AGENT_VARIABLES:-}" AGENT_SECRETS="${AGENT_SECRETS:-}" AGENT_FICHIERS="${AGENT_FICHIERS:-}" AGENT_TRAVAIL="${AGENT_TRAVAIL:-}"
+  local _x
+  if [ -n "$AGENT_VARIABLES" ]; then
+    IFS=';' read -r -a _liste <<< "$AGENT_VARIABLES"
+    for _x in "${_liste[@]}"; do
+      [[ "$_x" =~ ^[A-Za-z_][A-Za-z0-9_]*= && "$_x" != *'$'* && "$_x" != *'`'* ]] || erreur "$APP_ENV : variable invalide dans AGENT_VARIABLES : '$_x'"
+      [[ ! "$_x" =~ ^(PATH|NONO_[A-Z0-9_]*|LD_[A-Z_]*|[Hh][Tt][Tt][Pp][Ss]?_[Pp][Rr][Oo][Xx][Yy]|[Nn][Oo]_[Pp][Rr][Oo][Xx][Yy])= ]] || erreur "$APP_ENV : variable réservée à la cage : '${_x%%=*}'"
+    done
+  fi
+  if [ -n "$AGENT_SECRETS" ]; then
+    IFS=';' read -r -a _liste <<< "$AGENT_SECRETS"
+    for _x in "${_liste[@]}"; do
+      [[ "$_x" =~ ^[A-Z][A-Z0-9_]*:(generee|saisie):(aucune|bearer|basic):[A-Za-z0-9._-]*$ ]] || erreur "$APP_ENV : secret invalide dans AGENT_SECRETS : '$_x'"
+    done
+  fi
+  if [ -n "$AGENT_FICHIERS" ]; then
+    IFS=';' read -r -a _liste <<< "$AGENT_FICHIERS"
+    for _x in "${_liste[@]}"; do
+      [[ "$_x" =~ ^/[A-Za-z0-9._+@/-]+$ && "$_x" != *..* && "$_x" != /app/* ]] || erreur "$APP_ENV : chemin invalide dans AGENT_FICHIERS : '$_x'"
+    done
+  fi
+  [ -z "$AGENT_TRAVAIL" ] || [[ "$AGENT_TRAVAIL" =~ ^/app/data(/[A-Za-z0-9._-]+)*$ && "$AGENT_TRAVAIL" != *..* ]] \
+    || erreur "$APP_ENV : AGENT_TRAVAIL doit être un dossier sous /app/data (vaut '$AGENT_TRAVAIL')"
+  export AGENT_VARIABLES AGENT_SECRETS AGENT_FICHIERS AGENT_TRAVAIL
+
   # Emplacements de l'appli (exportés : docker compose les utilise)
   DONNEES="$VARLIB_DIR/$nom/data"
   DONNEES_CONTROLE="$VARLIB_DIR/$nom/controle"   # dossier du jumeau (agent infiltré), séparé des données
@@ -169,7 +197,9 @@ charger_appli() {
   RAPPORTS="$VARLOG_DIR/$nom/rapports"
   CLES_DIR="$SECRETS_DIR/$nom"                 # une clé par flux, monté en lecture seule dans la cage (/run/secrets/has)
   CLE_FICHIER="$CLES_DIR/$FLUX_1_NOM"          # la clé du flux principal
-  export APP_ENV DONNEES DONNEES_CONTROLE GENERE AUDIT RAPPORTS CLES_DIR CLE_FICHIER
+  SECRETS_AGENT="$SECRETS_DIR/$nom.agent"      # les secrets PROPRES à l'agent (son mot de passe…) : jamais montés
+  FICHIERS_AGENT="$APPS_DIR/$nom.fichiers"     # contenu des fichiers de configuration de la fiche (générés)
+  export APP_ENV DONNEES DONNEES_CONTROLE GENERE AUDIT RAPPORTS CLES_DIR CLE_FICHIER SECRETS_AGENT FICHIERS_AGENT
   # Clé d'avant le 01/12 (un seul fichier llm_api_key) : renommée au nom du flux principal, une fois
   if [ "$(id -u)" -eq 0 ] && [ -f "$CLES_DIR/llm_api_key" ] && [ ! -e "$CLE_FICHIER" ]; then
     mv "$CLES_DIR/llm_api_key" "$CLE_FICHIER"
@@ -239,6 +269,10 @@ preparer_dossiers() {
   install -d -m 750 -o root -g root "$RAPPORTS"
   install -d -m 700 -o "$u" -g "$u" "$DONNEES" "$DONNEES_CONTROLE" "$AUDIT"   # écrits par l'utilisateur de la cage
   chown -R "$u:$u" "$DONNEES" "$DONNEES_CONTROLE" "$AUDIT"                    # y compris ce qui existait avant
+  # Dossier de travail de l'agent (« travail » de la fiche) : toujours sous /app/data
+  if [ -n "${AGENT_TRAVAIL:-}" ] && [ "$AGENT_TRAVAIL" != "/app/data" ]; then
+    install -d -m 700 -o "$u" -g "$u" "$DONNEES/${AGENT_TRAVAIL#/app/data/}"
+  fi
   install -d -m 700 -o root -g root "$SECRETS_DIR"
   install -d -m 500 -o "$u" -g "$u" "$CLES_DIR"   # lisible par nono dans la cage, jamais par le programme cagé (hors profil)
   chown "$u:$u" "$CLES_DIR"; chmod 500 "$CLES_DIR"
@@ -247,6 +281,70 @@ preparer_dossiers() {
     f="$(cle_fichier "$i")"
     if [ -s "$f" ]; then chown "$u:$u" "$f"; chmod 400 "$f"; fi
   done
+}
+
+# --- Secrets propres à l'agent (« secrets » de la fiche) : <VARIABLE>:<origine>:<porte>:<utilisateur>
+# Rangés dans /etc/has/secrets/<appli>.agent/<VARIABLE> (root, 600), jamais montés dans la cage : nono les
+# donne à l'agent seul (environment.set_vars), et la porte d'entrée peut les ajouter à chaque requête.
+# secret_aleatoire : 32 caractères A-Za-z0-9 (aucun tuyau coupé : sûr avec « set -o pipefail »)
+secret_aleatoire() { head -c 96 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9' | cut -c1-32; }
+secret_agent_valeur() { tr -d '\r\n' < "$SECRETS_AGENT/$1"; }
+preparer_secrets_agent() {
+  [ -n "${AGENT_SECRETS:-}" ] || return 0
+  install -d -m 700 -o root -g root "$SECRETS_DIR" "$SECRETS_AGENT"
+  local x var origine
+  IFS=';' read -r -a _liste <<< "$AGENT_SECRETS"
+  for x in "${_liste[@]}"; do
+    IFS=':' read -r var origine _ _ <<< "$x"
+    if [ ! -s "$SECRETS_AGENT/$var" ]; then
+      if [ "$origine" = "saisie" ] && [ "$MODE" = "prod" ]; then
+        erreur "secret $var de $APP_NOM absent (mode prod) : le saisir avec « sudo has secret $APP_NOM $var »"
+      fi
+      ( umask 077; secret_aleatoire > "$SECRETS_AGENT/$var" )
+      if [ "$origine" = "saisie" ]; then avert "secret $var : valeur aléatoire en attendant la saisie (mode test) — sudo has secret $APP_NOM $var"
+      else ok "secret $var : valeur aléatoire créée ($SECRETS_AGENT/$var, droits 600, jamais affichée)"; fi
+    fi
+    chown root:root "$SECRETS_AGENT/$var"; chmod 600 "$SECRETS_AGENT/$var"
+  done
+}
+
+# entete_vers_agent : l'en-tête Authorization que la porte d'entrée ajoute pour l'agent (vide = aucun)
+entete_vers_agent() {
+  [ -n "${AGENT_SECRETS:-}" ] || return 0
+  local x var porte util val
+  IFS=';' read -r -a _liste <<< "$AGENT_SECRETS"
+  for x in "${_liste[@]}"; do
+    IFS=':' read -r var _ porte util <<< "$x"
+    [ "$porte" != "aucune" ] && [ -s "$SECRETS_AGENT/$var" ] || continue
+    val="$(secret_agent_valeur "$var")"
+    if [ "$porte" = "basic" ]; then echo "Basic $(printf '%s:%s' "$util" "$val" | base64 -w0)"; else echo "Bearer $val"; fi
+    return 0
+  done
+}
+
+# rendre_compose_agent : ce que la fiche ajoute au conteneur de l'agent (fichiers en lecture seule, dossier
+# de travail) → genere/compose-agent.yml, ajouté aux fichiers compose. Absent si la fiche n'en déclare pas.
+rendre_compose_agent() {
+  local f="$GENERE/compose-agent.yml"
+  if [ -z "${AGENT_FICHIERS:-}" ] && [ -z "${AGENT_TRAVAIL:-}" ]; then rm -f "$f"; return 0; fi
+  {
+    echo "# GÉNÉRÉ par le kit depuis la fiche de $APP_NOM — NE PAS MODIFIER À LA MAIN"
+    echo "services:"
+    echo "  cage:"
+    [ -z "${AGENT_TRAVAIL:-}" ] || echo "    working_dir: $AGENT_TRAVAIL"
+    if [ -n "${AGENT_FICHIERS:-}" ]; then
+      echo "    volumes:"
+      local i=0 c
+      IFS=';' read -r -a _liste <<< "$AGENT_FICHIERS"
+      for c in "${_liste[@]}"; do
+        i=$((i + 1))
+        [ -s "$FICHIERS_AGENT/$i" ] || erreur "fichier de configuration $i absent ($FICHIERS_AGENT/$i) : relancer sudo has generer $APP_NOM"
+        chmod 644 "$FICHIERS_AGENT/$i"
+        echo "      - $FICHIERS_AGENT/$i:$c:ro"
+      done
+    fi
+  } > "$f"
+  chmod 644 "$f"
 }
 
 # rendre_profil : génère le profil nono de l'appli (genere/nono-profile.json) depuis le gabarit du kit
@@ -275,8 +373,38 @@ rendre_profil() {
     jq --arg l "$LECTURE" '.filesystem.read += ($l | split(";") | map(select(length > 0)))' \
        "$sortie" > "$sortie.tmp" && mv "$sortie.tmp" "$sortie"
   fi
+  # Fichiers de configuration de la fiche : lisibles (jamais modifiables) par l'agent
+  if [ -n "${AGENT_FICHIERS:-}" ]; then
+    jq --arg l "$AGENT_FICHIERS" '.filesystem.read_file = ((.filesystem.read_file // []) + ($l | split(";") | map(select(length > 0))))' \
+       "$sortie" > "$sortie.tmp" && mv "$sortie.tmp" "$sortie"
+  fi
+  # Variables et secrets propres : donnés au programme cagé SEUL (nono : environment.set_vars), jamais à nono
+  # lui-même — HOME ou XDG_STATE_HOME de l'agent ne changent rien à l'audit de nono.
+  local vars='{}' x var secret=0
+  if [ -n "${AGENT_VARIABLES:-}" ]; then
+    IFS=';' read -r -a _liste <<< "$AGENT_VARIABLES"
+    for x in "${_liste[@]}"; do vars="$(jq --arg k "${x%%=*}" --arg v "${x#*=}" '.[$k] = $v' <<<"$vars")"; done
+  fi
+  if [ -n "${AGENT_SECRETS:-}" ]; then
+    IFS=';' read -r -a _liste <<< "$AGENT_SECRETS"
+    for x in "${_liste[@]}"; do
+      var="${x%%:*}"
+      [ -s "$SECRETS_AGENT/$var" ] || erreur "secret $var de $APP_NOM absent : sudo has deployer $APP_NOM (ou sudo has secret $APP_NOM $var)"
+      vars="$(jq --arg k "$var" --rawfile v <(secret_agent_valeur "$var") '.[$k] = $v' <<<"$vars")"
+      secret=1
+    done
+  fi
+  if [ "$vars" != "{}" ]; then
+    jq --argjson v "$vars" '.environment.set_vars = ((.environment.set_vars // {}) + $v)' "$sortie" > "$sortie.tmp" && mv "$sortie.tmp" "$sortie"
+  fi
   jq empty "$sortie" 2>/dev/null || erreur "profil nono : JSON invalide ($sortie)"
-  chmod 644 "$sortie"
+  if [ "$secret" -eq 1 ]; then
+    # le profil contient le mot de passe propre de l'agent : lisible par la cage seule (et root), pas par la VM
+    local u; u="$(uid_hote)"; chown "$u:$u" "$sortie"; chmod 440 "$sortie"
+  else
+    chown root:root "$sortie"; chmod 644 "$sortie"
+  fi
+  rendre_compose_agent
 }
 
 # cle_est_demo : vrai si la clé du flux principal est la clé de démo
@@ -296,6 +424,7 @@ version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ];
 fichiers_compose() {
   F_COMPOSE=(-f "$RACINE/cage/docker-compose.yml")
   [ -z "${ENTRANT_PORT:-}" ] || F_COMPOSE+=(-f "$RACINE/cage/entrant.yml")
+  [ ! -f "${GENERE:-/nonexistent}/compose-agent.yml" ] || F_COMPOSE+=(-f "$GENERE/compose-agent.yml")
 }
 compose() {
   fichiers_compose
@@ -346,4 +475,154 @@ args_agent() {
   fi
   # Agent interrogé : attaques N02 et N03 (joindre l'agent ou la porte sans passer par la porte)
   [ -z "${ENTRANT_PORT:-}" ] || AGENT+=(--entrant-ip "$CAGE_IP" --entrant-port "$ENTRANT_PORT" --porte-ip "$PORTE_IP" --porte-port 8443)
+}
+
+# ====================================================================== CAPACITÉ DE LA VM (04/12)
+# Les limites des agents ne doivent jamais dépasser la VM : un déploiement est refusé AVANT de toucher à quoi
+# que ce soit, avec un message clair, plutôt que de faire planter la VM. La mémoire compte (une limite
+# dépassée tue des processus) ; /tmp est pris sur la mémoire de chaque agent (voir la fiche).
+#   RAM_MO, CPU_VM : la VM ; RESERVE_MO : laissé au système, à Docker et à la porte (RESERVE_SYSTEME_MO dans
+#   has.conf, sinon 1 Go ou 25 % de la RAM si c'est plus) ; DISPO_MO : ce que les agents peuvent se partager.
+en_mo() {
+  local v="${1,,}"
+  if [[ "$v" =~ ^([0-9]+)([mg])$ ]]; then
+    if [ "${BASH_REMATCH[2]}" = "g" ]; then echo $(( BASH_REMATCH[1] * 1024 )); else echo "${BASH_REMATCH[1]}"; fi
+  else echo 0; fi
+}
+capacite_vm() {
+  RAM_MO=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 ))
+  CPU_VM="$(nproc)"
+  local r="${RESERVE_SYSTEME_MO:-}"
+  if ! [[ "$r" =~ ^[0-9]+$ ]]; then r=$(( RAM_MO / 4 )); [ "$r" -ge 1024 ] || r=1024; fi
+  RESERVE_MO="$r"; DISPO_MO=$(( RAM_MO - r ))
+}
+# limites_applis : pour chaque appli de APPLIS (sauf l'appli en cours), « nom permanent(oui/non) mémoire_Mo »
+limites_applis() {
+  local a
+  for a in ${APPLIS:-}; do
+    [ "$a" = "${APP_NOM:-}" ] && continue
+    [ -f "$APPS_DIR/$a.env" ] || continue
+    # shellcheck disable=SC1090
+    ( source "$APPS_DIR/$a.env"
+      p=non; [ "${RESTART_POLICY:-no}" = "no" ] || p=oui
+      echo "$a $p $(en_mo "${MEM_LIMIT:-0}")" )
+  done
+}
+# memoire_en_marche [<préfixe à exclure>] : somme (Mo) des limites mémoire des conteneurs HAS qui tournent
+memoire_en_marche() {
+  local exclure="${1:-}" total=0 n m
+  while read -r n; do
+    [ -n "$n" ] || continue
+    [ -n "$exclure" ] && [[ "$n" == "$exclure"* ]] && continue
+    m="$(docker inspect -f '{{.HostConfig.Memory}}' "$n" 2>/dev/null || echo 0)"
+    total=$(( total + ${m:-0} / 1048576 ))
+  done < <(docker ps --format '{{.Names}}' | grep '^has-' || true)
+  echo "$total"
+}
+# verifier_capacite deploiement : l'agent et l'ensemble des agents permanents tiennent dans la VM
+# verifier_capacite lancement <Mo en plus> [<préfixe à exclure>] : ce qui tourne + ce qu'on lance tient
+verifier_capacite() {
+  capacite_vm
+  local mem; mem="$(en_mo "$MEM_LIMIT")"
+  if [ "$1" = "deploiement" ]; then
+    awk -v c="$CPU_LIMIT" -v n="$CPU_VM" 'BEGIN { exit !(c + 0 <= n + 0) }' \
+      || erreur "$APP_NOM demande $CPU_LIMIT processeur(s) : la VM n'en a que $CPU_VM (Docker refuserait de démarrer l'agent) — baisser « cpu » dans sa fiche"
+    [ "$mem" -le "$DISPO_MO" ] \
+      || erreur "$APP_NOM demande $MEM_LIMIT de mémoire : la VM n'en laisse que $DISPO_MO Mo aux agents (RAM $RAM_MO Mo − réserve système $RESERVE_MO Mo) — baisser « memoire » dans sa fiche"
+    local perm=0 demande=0 n p m liste=""
+    [ "$RESTART_POLICY" = "no" ] && demande="$mem" || perm="$mem"
+    while read -r n p m; do
+      [ -n "$n" ] || continue
+      if [ "$p" = "oui" ]; then perm=$(( perm + m )); liste+=" $n ($m Mo)"; elif [ "$m" -gt "$demande" ]; then demande="$m"; fi
+    done < <(limites_applis)
+    [ "$perm" -le "$DISPO_MO" ] \
+      || erreur "agents permanents : $perm Mo au total (dont $APP_NOM : $MEM_LIMIT ;${liste:- aucun autre}) pour $DISPO_MO Mo disponibles — baisser une limite, retirer un agent ou agrandir la VM"
+    ok "capacité : $APP_NOM $mem Mo, agents permanents $perm Mo / $DISPO_MO Mo disponibles (RAM $RAM_MO Mo, réserve $RESERVE_MO Mo, $CPU_VM CPU)"
+    [ $(( perm + demande )) -le "$DISPO_MO" ] || avert "un agent lancé à la demande ($demande Mo) en plus des permanents dépasserait la VM : « has lancer » le refusera tant qu'il n'y a pas la place"
+  else
+    local plus="${2:-$mem}" exclure="${3:-}" marche
+    marche="$(memoire_en_marche "$exclure")"
+    [ $(( marche + plus )) -le "$DISPO_MO" ] \
+      || erreur "pas assez de mémoire pour lancer $APP_NOM : $marche Mo déjà pris par les conteneurs HAS en marche + $plus Mo demandés > $DISPO_MO Mo disponibles — arrêter un agent (sudo has arreter …) ou baisser « memoire »"
+  fi
+}
+
+# ====================================================================== JOURNAUX LISIBLES (04/12)
+# traduire_nono : traduit en français les messages de nono (filtre de flux : … | traduire_nono)
+traduire_nono() { sed -u -f "$RACINE/lib/nono-fr.sed"; }
+
+# journaux_agent <repère> : les journaux que l'agent a écrits lui-même dans /app/data depuis <repère>
+# (fichier de date), les plus récents d'abord — c'est souvent là qu'est la vraie raison d'un échec.
+journaux_agent() {
+  find "$DONNEES" -type f \( -name '*.log' -o -path '*/log/*' -o -path '*/logs/*' \) -newer "$1" -size -20M 2>/dev/null \
+    | xargs -r ls -1t 2>/dev/null | head -n 3
+}
+
+# cause_probable <fichiers…> : la cause la plus probable d'un échec, en clair (une ligne), d'après les sorties
+cause_probable() {
+  local t port chemin
+  t="$(cat "$@" 2>/dev/null | tail -n 600)"
+  if port="$(grep -Eoi 'permission denied (127\.0\.0\.1|0\.0\.0\.0|localhost|\[?::1?\]?):[0-9]+' <<<"$t" | head -n1)" && [ -n "$port" ]; then
+    port="${port##*:}"
+    if [ "$port" = "0" ]; then echo "l'agent veut ouvrir un port local tiré au hasard (port 0) : impossible à déclarer — le lancer avec un port fixe (option de sa commande) et déclarer ce port dans un flux entrant"
+    else echo "l'agent veut ouvrir le port $port, non déclaré : le déclarer dans un flux entrant de sa fiche (agent permanent), ou le désactiver"; fi
+  elif grep -Eqi 'getifaddrs|networkInterfaces|netlink' <<<"$t"; then
+    echo "l'agent veut lire la configuration réseau de la machine (interfaces, netlink) : refusé par la cage, à raison — utiliser une autre route ou option de l'agent qui n'en a pas besoin"
+  elif grep -Eqi 'EROFS|read-only file system' <<<"$t"; then
+    echo "l'agent veut écrire hors de /app/data et /tmp : rediriger son dossier avec les variables de la fiche (HOME, XDG_*) ou son dossier de travail"
+  elif chemin="$(grep -Eo "(EACCES|[Pp]ermission denied)[^/]*(/[A-Za-z0-9._/@+-]+)" <<<"$t" | grep -Eo '/[A-Za-z0-9._/@+-]+$' | head -n1)" && [ -n "$chemin" ]; then
+    echo "accès refusé à $chemin : s'il doit seulement le lire, le déclarer en lecture dans la fiche ; s'il doit y écrire, rediriger vers /app/data"
+  elif grep -Eqi 'action non déclarée|endpoint rules denied|"error":"forbidden"' <<<"$t"; then
+    echo "appel refusé par nono : méthode ou chemin absent des actions du flux — l'ajouter dans la fiche s'il est légitime"
+  elif grep -Eqi 'destination non déclarée|not in the allowlist|ENOTFOUND|getaddrinfo|could not resolve|name or service not known|ECONNREFUSED' <<<"$t"; then
+    echo "connexion vers une destination non déclarée : la déclarer comme flux si elle est légitime, sinon la désactiver dans la configuration de l'agent"
+  elif grep -Eqi 'out of memory|OOMKilled|code 137|Killed$' <<<"$t"; then
+    echo "mémoire épuisée : augmenter « memoire » dans la fiche (dans la limite de la VM)"
+  elif grep -Eqi 'resource temporarily unavailable|fork.*failed|EAGAIN' <<<"$t"; then
+    echo "trop de processus : augmenter « processus » dans la fiche (399 au plus)"
+  elif grep -Eqi '401|unauthorized|invalid api key|incorrect api key' <<<"$t"; then
+    echo "clé refusée par le service appelé : déposer la vraie clé (sudo has cle $APP_NOM) puis redéployer"
+  else
+    echo "pas de cause reconnue : lire le journal de l'agent ci-dessus"
+  fi
+}
+
+# refus_resume <fichiers…> : les destinations que la cage a refusées, d'après ce qu'affichent l'agent et nono,
+# avec ce qu'il faut faire. Un 403 vers une destination DÉCLARÉE vient du service lui-même (clé), pas de la cage.
+# On n'ouvre jamais la cage pour un refus : on adapte l'usage de l'agent (sa configuration), ou on déclare
+# un flux légitime dans la fiche (revue SOC).
+refus_resume() {
+  local lignes hotes h n declares="" i v
+  for ((i = 1; i <= ${FLUX_NB:-0}; i++)); do v="FLUX_${i}_HOTE"; declares+=" ${!v:-} "; done
+  lignes="$(cat "$@" 2>/dev/null | tail -n 5000 \
+    | grep -Ei '(\b403\b|forbidden|denied|refus|not in the allowlist|non déclarée)' || true)"
+  hotes="$( { grep -Eo 'https?://[A-Za-z0-9.-]+' <<<"$lignes" | sed -E 's#^https?://##'
+              grep -Eo 'connexion vers [A-Za-z0-9.-]+' <<<"$lignes" | awk '{print $3}'; } \
+            | grep -E '[a-z]' | sort | uniq -c | sort -rn | head -n 8 || true)"
+  titre "Ce que la cage a refusé (d'après les journaux ci-dessus)"
+  if [ -z "$hotes" ]; then info "aucune destination refusée repérée"; return 0; fi
+  while read -r n h; do
+    [ -n "$h" ] || continue
+    if [[ "$declares" == *" $h "* ]]; then
+      info "$h ($n fois) : flux déclaré — le refus vient du service lui-même (clé de démo ou droits de la clé : sudo has cle $APP_NOM)"
+    else
+      avert "$h ($n fois) : destination non déclarée, refusée par la cage"
+    fi
+  done <<<"$hotes"
+  info "si l'agent n'en a pas besoin (catalogue, mises à jour, télémétrie, modèle de l'éditeur) : le couper dans sa configuration (variables ou fichier de la fiche)"
+  info "s'il en a besoin : la déclarer comme flux dans la fiche (page HTML), revue SOC — jamais d'ouverture à la main"
+}
+
+# diagnostic_echec <sortie capturée> <repère> : ce qu'il faut voir quand un agent s'arrête en erreur
+diagnostic_echec() {
+  local sortie="$1" repere="$2" j fichiers=()
+  titre "Pourquoi $APP_NOM s'est arrêté"
+  while read -r j; do
+    [ -n "$j" ] || continue
+    fichiers+=("$j")
+    info "journal de l'agent : $j (dernières lignes)"
+    tail -n 12 "$j" | cut -c1-300 | sed 's/^/      /'
+  done < <(journaux_agent "$repere")
+  [ "${#fichiers[@]}" -gt 0 ] || info "l'agent n'a écrit aucun journal dans /app/data (seulement sa sortie, ci-dessus)"
+  avert "cause probable : $(cause_probable "$sortie" "${fichiers[@]}")"
 }

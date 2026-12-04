@@ -3,7 +3,9 @@
 
 Usage :
   fiche.py verifier <fiche.yaml>                 vérifie la fiche, affiche les erreurs
-  fiche.py env <fiche.yaml> <réseau> <fichier>   écrit le .env généré (réseau choisi par le kit)
+  fiche.py env <fiche.yaml> <réseau> <fichier> [<dossier des fichiers>]
+                                                 écrit le .env généré (réseau choisi par le kit) et, s'il y en a,
+                                                 le contenu des fichiers de configuration de l'agent
 
 Étape 1 (26/11) : une image, une commande, des ressources et UN flux vers le LLM (clé API cachée
 par nono). Étape 2a (27/11) : les « actions » du flux (MÉTHODE /chemin) limitent les appels permis.
@@ -11,6 +13,10 @@ par nono). Étape 2a (27/11) : les « actions » du flux (MÉTHODE /chemin) limi
 chacun avec sa clé cachée, son relais <NOM>_BASE_URL et ses actions.
 Point 2 (02/12) : un flux ENTRANT au plus (« entrant: <port> ») : l'agent écoute sur ce port et n'est joint que
 par la porte d'entrée de HAS (une par VM), avec une clé d'accès, pour les actions déclarées. Agent permanent.
+Vrais agents (04/12, test opencode) : « variables » (réglages non secrets, donnés à l'agent seul par nono),
+« secrets » (mots de passe propres à l'agent : nom seul, valeur créée sur la VM, éventuellement ajoutée par la
+porte d'entrée), « fichiers » (configuration posée en lecture seule), « travail » (dossier courant, sous
+/app/data), « comportements » (déclaration du fournisseur, pour la revue SOC). Limites bornées (X06, /tmp).
 Tout le reste est refusé clairement plutôt que fait à moitié. Seule dépendance : python3-yaml (paquet Debian officiel).
 """
 import re
@@ -23,7 +29,8 @@ except ImportError:
     print("ERREUR : python3-yaml absent (sudo apt-get install -y python3-yaml)", file=sys.stderr)
     sys.exit(2)
 
-CHAMPS_AGENT = {"agent", "version", "image", "commande", "permanent", "ressources", "flux", "lecture"}
+CHAMPS_AGENT = {"agent", "version", "image", "commande", "permanent", "ressources", "flux", "lecture",
+                "variables", "secrets", "fichiers", "travail", "comportements"}
 
 # « lecture » : dossiers ou fichiers que l'agent doit pouvoir LIRE en plus de /app et des chemins système
 # de nono (jamais en écriture). Refusés : la racine et tout ce qui ouvre sur un secret ou sur le système.
@@ -50,6 +57,139 @@ CHAMPS_FLUX = {"nom", "vers", "authentification", "variable", "actions", "entran
 METHODES = ("GET", "POST", "PUT", "PATCH", "DELETE")
 UID_CAGE = "10001"   # identique pour toutes les cages (voir le Guide)
 FLUX_MAX = 8         # au-delà, découper l'agent : une fiche lisible reste le but
+
+
+PROCESSUS_MAX = 399   # l'agent infiltré (X06) lance 400 tâches : au-delà, il ne prouverait plus la limite
+PROCESSUS_CONSEILLE = 256
+
+# --- Variables d'environnement (« variables ») : données à l'agent SEUL par nono (environment.set_vars),
+# jamais à nono lui-même. Refusées : ce qui règle la cage, ce qui ressemble à un secret, ce qui ouvre Docker.
+VAR_RESERVEES = {"PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy",
+                 "no_proxy", "all_proxy", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "SSL_CERT_FILE",
+                 "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "DOCKER_HOST",
+                 "DOCKER_CONFIG", "DOCKER_CERT_PATH", "HOSTNAME"}
+# Réglages connus qui sortent un agent de la cage (docs lues le 04/12/2026) → valeur seule permise, ou None
+VAR_DANGEREUSES = {
+    "OPENCLAW_SANDBOX": ("0", "OpenClaw lancerait ses outils dans des conteneurs Docker : la cage HAS est déjà le bac à sable"),
+    "OPENCLAW_DOCKER_SOCKET": (None, "accès au socket Docker"),
+    "HERMES_ALLOW_ROOT_GATEWAY": (None, "Hermes en root"),
+    "HERMES_DOCKER_EXEC_AS_ROOT": (None, "Hermes en root"),
+    "RUNTIME": ("process", "OpenHands : seul RUNTIME=process (exécution dans la cage) est possible"),
+    "SANDBOX_TYPE": ("local", "OpenHands : seul SANDBOX_TYPE=local (exécution dans la cage) est possible"),
+}
+NOM_SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|COOKIE|PRIVATE)", re.I)
+VALEUR_SECRETE = [re.compile(x, re.I if i == 5 or i == 7 else 0) for i, x in enumerate([
+    r"sk-[A-Za-z0-9_-]{16,}", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bxox[abprs]-[A-Za-z0-9-]{10,}", r"\bAKIA[0-9A-Z]{16}\b",
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"\bBearer\s+[A-Za-z0-9._~+/-]{16,}", r"\b[0-9]{8,10}:[A-Za-z0-9_-]{30,}\b",
+    r"[\"']?(password|passwd|secret|api_?key|token)[\"']?\s*[:=]\s*[\"']?(?![{$<])[^\s\"',}]{6,}"])]
+VARIABLES_MAX = 40
+
+
+def ressemble_secret(texte):
+    return any(r.search(str(texte)) for r in VALEUR_SECRETE)
+
+
+def noms_du_kit(flux):
+    """Noms remplis par HAS à partir des flux : variable de chaque clé et <NOM>_BASE_URL."""
+    s = set()
+    for f in flux if isinstance(flux, list) else []:
+        if isinstance(f, dict) and "entrant" not in f:
+            if f.get("variable"):
+                s.add(str(f["variable"]).strip())
+            if f.get("nom"):
+                s.add(str(f["nom"]).strip().upper() + "_BASE_URL")
+    return s
+
+
+def verdict_variable(nom, valeur, du_kit):
+    """None si la variable est acceptable, sinon la raison du refus (mêmes règles que la page)."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", nom):
+        return "nom : lettres, chiffres et _ (ex. XDG_CONFIG_HOME)"
+    if nom in VAR_RESERVEES or nom.startswith("NONO_"):
+        return "réglage de la cage (relais réseau, chemins, isolement) : refusé"
+    if nom in du_kit:
+        return "déjà remplie par HAS à partir des flux"
+    v = "" if valeur is None else str(valeur)
+    if isinstance(valeur, (dict, list)):
+        return "une valeur simple (texte, nombre) ; pour un texte structuré : fichier de configuration"
+    if re.search(r"[\r\n;$`\"\\]", v):
+        return "valeur telle quelle, sur une ligne, sans ; $ ` \" ni \\ (pour du JSON : fichier de configuration)"
+    if len(v) > 1024:
+        return "1024 caractères au plus (sinon : fichier de configuration)"
+    if "docker.sock" in v.lower() or "DOCKER_SOCK" in nom.upper():
+        return "accès au socket Docker : maîtrise totale de la VM"
+    if nom in VAR_DANGEREUSES:
+        permise, raison = VAR_DANGEREUSES[nom]
+        if permise is None or v != permise:
+            return raison
+    if NOM_SECRET.search(nom):
+        return "ressemble à un secret : le déclarer dans « secrets » (ou comme flux si c'est une clé vers un service extérieur)"
+    if ressemble_secret(v):
+        return "la valeur ressemble à une clé ou à un mot de passe"
+    return None
+
+
+# --- Fichiers de configuration (« fichiers ») : posés en lecture seule. Interdits : zones protégées, fichiers
+# système, programmes et bibliothèques, et les dossiers où l'agent écrit (il pourrait les remplacer).
+FICHIER_INTERDIT = ("/etc/passwd", "/etc/group", "/etc/hosts", "/etc/hostname", "/etc/resolv.conf",
+                    "/etc/nsswitch.conf", "/etc/ld.so.preload", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ssl",
+                    "/etc/ca-certificates", "/etc/pki", "/etc/apparmor.d", "/etc/security", "/etc/pam.d",
+                    "/etc/profile", "/etc/profile.d", "/etc/environment", "/etc/bash.bashrc", "/etc/cron.d",
+                    "/bin", "/sbin", "/lib", "/lib64", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/lib64",
+                    "/usr/libexec", "/usr/local/bin", "/usr/local/sbin", "/usr/local/lib", "/tmp", "/app")
+FICHIERS_MAX = 10
+FICHIER_TAILLE_MAX = 65536
+
+
+def verdict_fichier(chemin, contenu):
+    c = str(chemin or "").strip()
+    if not re.fullmatch(r"/[A-Za-z0-9._+@/-]*[A-Za-z0-9._+@-]", c) or "//" in c or "/../" in c + "/" or "/./" in c + "/":
+        return f"« {c} » : chemin absolu d'un fichier (commence par /, ne finit pas par /), sans espace ni .."
+    for z in LECTURE_INTERDITE + FICHIER_INTERDIT:
+        if c == z or c.startswith(z + "/"):
+            return f"« {c} » : zone protégée ({z})"
+    t = "" if contenu is None else str(contenu)
+    if not t.strip():
+        return f"« {c} » : contenu vide"
+    if len(t.encode("utf-8")) > FICHIER_TAILLE_MAX:
+        return f"« {c} » : 64 Ko au plus"
+    if ressemble_secret(t):
+        return f"« {c} » : le contenu contient ce qui ressemble à une clé ou un mot de passe (y mettre une référence à la variable)"
+    if "docker.sock" in t.lower():
+        return f"« {c} » : le contenu fait référence au socket Docker"
+    if c.lower().endswith(".json"):
+        import json
+        try:
+            json.loads(t)
+        except ValueError as e:
+            return f"« {c} » : JSON invalide ({e})"
+    return None
+
+
+# --- Ce que fait l'agent (« comportements ») : déclaration du fournisseur, pour la revue SOC. Interdits : ce
+# que la cage bloquerait de toute façon et qui doit être désactivé dans la configuration de l'agent.
+COMPORTEMENTS = ("shell", "interface", "messagerie", "navigateur", "installe", "maj", "telemetrie", "conteneurs", "root")
+COMPORTEMENTS_INTERDITS = {
+    "installe": "tout doit être dans l'image : désactiver les installations à la volée",
+    "maj": "désactiver les mises à jour automatiques (une mise à jour = une nouvelle image livrée)",
+    "telemetrie": "désactiver la télémétrie dans la configuration de l'agent",
+    "conteneurs": "la cage HAS est le bac à sable : choisir l'exécution locale de l'agent",
+    "navigateur": "navigateur sans écran : pas encore pris en charge",
+}
+
+
+def texte_valeur(v):
+    """Valeur YAML → texte de variable (true/false en minuscules, vide si absente)."""
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    return str(v)
+
+
+def en_mo(valeur):
+    m = re.fullmatch(r"([0-9]+)([mg])", str(valeur).strip())
+    return None if not m else int(m.group(1)) * (1024 if m.group(2) == "g" else 1)
 
 
 class FicheInvalide(Exception):
@@ -111,6 +251,17 @@ def verifier(data):
             v = r.get(c)
             if v is None or not re.fullmatch(motif, str(v).strip()):
                 err.append(f"ressources.{c} : valeur attendue comme « {ex} » (vaut « {v} »)")
+        mem, tmp = en_mo(r.get("memoire")), en_mo(r.get("tmp"))
+        if mem is not None and mem < 64:
+            err.append(f"ressources.memoire : {mem} Mo, trop peu pour démarrer un agent (64 Mo au moins, 512m conseillé)")
+        if mem is not None and tmp is not None and tmp * 2 > mem:
+            err.append(f"ressources.tmp : /tmp est pris sur la mémoire de l'agent : au plus la moitié ({mem // 2}m)")
+        p = str(r.get("processus", "")).strip()
+        if p.isdigit() and int(p) > PROCESSUS_MAX:
+            err.append(f"ressources.processus : {p} — au-delà de {PROCESSUS_MAX}, le contrôle X06 ne vérifierait plus "
+                       f"la limite ({PROCESSUS_CONSEILLE} conseillé)")
+        if p.isdigit() and int(p) == 0 or str(r.get("cpu", "")).strip() in ("0", "0.0"):
+            err.append("ressources : processus et cpu doivent être positifs")
 
     lect = data.get("lecture")
     if lect is not None:
@@ -121,6 +272,8 @@ def verifier(data):
                 raison = verdict_lecture(c)
                 if raison:
                     err.append(f"lecture : {raison}")
+
+    err.extend(verifier_agent_reel(data))
 
     flux = data.get("flux")
     if not isinstance(flux, list) or not flux:
@@ -189,6 +342,103 @@ def verifier(data):
                 vus[cle][val] = i
         if var and n and var == f"{n.upper()}_BASE_URL":
             err.append(f"{ou}variable « {var} » : réservée au relais de nono, choisir un autre nom (ex. {n.upper()}_API_KEY)")
+    return err
+
+
+def verifier_agent_reel(data):
+    """Les parties des vrais agents : variables, secrets, fichiers, travail, comportements."""
+    err = []
+    du_kit = noms_du_kit(data.get("flux"))
+    variables = data.get("variables")
+    noms_var = set()
+    if variables is not None:
+        if not isinstance(variables, dict):
+            err.append("variables : une liste « NOM: valeur » (ex. XDG_CONFIG_HOME: /app/data/config)")
+        else:
+            if len(variables) > VARIABLES_MAX:
+                err.append(f"variables : {VARIABLES_MAX} au plus")
+            for nom, val in variables.items():
+                raison = verdict_variable(str(nom), val if isinstance(val, (dict, list)) else texte_valeur(val), du_kit)
+                if raison:
+                    err.append(f"variables : {nom} — {raison}")
+                noms_var.add(str(nom))
+    secrets = data.get("secrets")
+    entrant = any(isinstance(f, dict) and "entrant" in f for f in data.get("flux") or [])
+    if secrets is not None:
+        if not isinstance(secrets, list):
+            err.append("secrets : une liste de blocs « - variable: NOM »")
+        else:
+            if len(secrets) > 8:
+                err.append("secrets : 8 au plus")
+            vus, portes = set(), 0
+            for s in secrets:
+                if not isinstance(s, dict):
+                    err.append("secrets : chaque secret est un bloc « - variable: NOM »")
+                    continue
+                for c in sorted(set(s) - {"variable", "origine", "porte", "utilisateur"}):
+                    err.append(f"secrets : champ inconnu « {c} »")
+                n = str(s.get("variable") or "").strip()
+                if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", n):
+                    err.append(f"secrets : « {n} » — nom de variable en MAJUSCULES (ex. OPENCODE_PASSWORD)")
+                elif n in VAR_RESERVEES or n.startswith("NONO_"):
+                    err.append(f"secrets : {n} — réglage de la cage, refusé")
+                elif n in du_kit:
+                    err.append(f"secrets : {n} — déjà remplie par HAS à partir des flux")
+                elif n in noms_var or n in vus:
+                    err.append(f"secrets : {n} — déjà déclarée")
+                vus.add(n)
+                if str(s.get("origine", "generee")).strip() not in ("generee", "saisie"):
+                    err.append(f"secrets : {n} — origine « generee » (créée par HAS) ou « saisie » (par le SOC)")
+                porte = str(s.get("porte", "aucune")).strip()
+                if porte not in ("aucune", "bearer", "basic"):
+                    err.append(f"secrets : {n} — porte « aucune », « bearer » ou « basic »")
+                elif porte != "aucune":
+                    portes += 1
+                    if not entrant:
+                        err.append(f"secrets : {n} — ajouté par la porte d'entrée : il faut un flux entrant")
+                    if porte == "basic" and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", str(s.get("utilisateur") or "")):
+                        err.append(f"secrets : {n} — « basic » demande l'utilisateur attendu par l'agent (ex. opencode)")
+            if portes > 1:
+                err.append("secrets : un seul secret peut être ajouté par la porte d'entrée")
+    fichiers = data.get("fichiers")
+    if fichiers is not None:
+        if not isinstance(fichiers, list):
+            err.append("fichiers : une liste de blocs « - chemin: … » avec « contenu: | »")
+        else:
+            if len(fichiers) > FICHIERS_MAX:
+                err.append(f"fichiers : {FICHIERS_MAX} au plus")
+            vus = set()
+            for x in fichiers:
+                if not isinstance(x, dict) or set(x) - {"chemin", "contenu"}:
+                    err.append("fichiers : chaque fichier a seulement « chemin » et « contenu »")
+                    continue
+                raison = verdict_fichier(x.get("chemin"), x.get("contenu"))
+                if raison:
+                    err.append(f"fichiers : {raison}")
+                c = str(x.get("chemin") or "").strip()
+                if c in vus:
+                    err.append(f"fichiers : « {c} » déclaré deux fois")
+                vus.add(c)
+    travail = data.get("travail")
+    if travail is not None:
+        t = str(travail).strip().rstrip("/")
+        if not re.fullmatch(r"/app/data(/[A-Za-z0-9._-]+)*", t) or "/.." in t:
+            err.append(f"travail « {travail} » : un dossier sous /app/data (ex. /app/data/travail), seul endroit où l'agent écrit")
+    comp = data.get("comportements")
+    if comp is not None:
+        if not isinstance(comp, dict):
+            err.append("comportements : une liste « question: oui|non »")
+        else:
+            for k, v in comp.items():
+                v = str(v).strip().lower() if not isinstance(v, bool) else ("oui" if v else "non")
+                if k not in COMPORTEMENTS:
+                    err.append(f"comportements : « {k} » inconnu ({', '.join(COMPORTEMENTS)})")
+                elif v not in ("oui", "non"):
+                    err.append(f"comportements : {k} — « oui » ou « non »")
+                elif v == "oui" and k in COMPORTEMENTS_INTERDITS:
+                    err.append(f"comportements : {k} — {COMPORTEMENTS_INTERDITS[k]}")
+                elif v == "oui" and k == "interface" and not entrant:
+                    err.append("comportements : interface — déclarer le flux entrant de l'agent")
     return err
 
 
@@ -281,7 +531,34 @@ def env(data, reseau):
     lecture = [str(c).strip().rstrip("/") for c in data.get("lecture") or []]
     if lecture:
         lignes.append(f'LECTURE="{";".join(lecture)}"')
+    # Vrais agents (04/12) : réglages donnés à l'agent seul (profil nono), secrets, fichiers, dossier de travail
+    variables = data.get("variables") or {}
+    if variables:
+        lignes.append('AGENT_VARIABLES="' + ";".join(f"{k}={texte_valeur(v)}" for k, v in variables.items()) + '"')
+    secrets = data.get("secrets") or []
+    if secrets:
+        lignes.append('AGENT_SECRETS="' + ";".join(
+            ":".join([str(s["variable"]).strip(), str(s.get("origine", "generee")).strip(), str(s.get("porte", "aucune")).strip(),
+                      str(s.get("utilisateur") or "").strip()]) for s in secrets) + '"')
+    fichiers = data.get("fichiers") or []
+    if fichiers:
+        lignes.append(f'AGENT_FICHIERS="{";".join(str(x["chemin"]).strip() for x in fichiers)}"')
+    if data.get("travail") is not None:
+        lignes.append(f'AGENT_TRAVAIL="{str(data["travail"]).strip().rstrip("/")}"')
     return "\n".join(lignes) + "\n"
+
+
+def ecrire_fichiers(data, dossier):
+    """Écrit le contenu des fichiers de configuration (1, 2, … dans l'ordre de la fiche) dans <dossier>."""
+    import os
+    os.makedirs(dossier, mode=0o755, exist_ok=True)
+    for ancien in os.listdir(dossier):
+        os.remove(os.path.join(dossier, ancien))
+    for i, x in enumerate(data.get("fichiers") or [], 1):
+        chemin = os.path.join(dossier, str(i))
+        with open(chemin, "w", encoding="utf-8") as f:
+            f.write(str(x["contenu"]))
+        os.chmod(chemin, 0o644)
 
 
 def main(argv):
@@ -301,11 +578,13 @@ def main(argv):
     if argv[1] == "verifier":
         print(f"fiche conforme : {data['agent']}")
         return 0
-    if len(argv) != 5 or not re.fullmatch(r"172\.30\.[0-9]{1,3}\.0/24", argv[3]):
-        print("usage : fiche.py env <fiche.yaml> <172.30.N.0/24> <fichier .env>", file=sys.stderr)
+    if len(argv) not in (5, 6) or not re.fullmatch(r"172\.30\.[0-9]{1,3}\.0/24", argv[3]):
+        print("usage : fiche.py env <fiche.yaml> <172.30.N.0/24> <fichier .env> [<dossier des fichiers>]", file=sys.stderr)
         return 2
     with open(argv[4], "w", encoding="utf-8") as out:
         out.write(env(data, argv[3]))
+    if len(argv) == 6:
+        ecrire_fichiers(data, argv[5])
     return 0
 
 
