@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # 60-porte.sh — la porte d'entrée de la VM (point 2) : le SEUL chemin pour interroger un agent.
-#   Appelé par : sudo has deployer <appli> (après le lancement) et sudo has retirer <appli>.
-#   À la main (sans risque, idempotent) : sudo bash /opt/has/lib/60-porte.sh
+#   Appelé par : sudo sage deployer <appli> (après le lancement) et sudo sage retirer <appli>.
+#   À la main (sans risque, idempotent) : sudo bash /opt/sage/lib/60-porte.sh
 #
-# Une porte par VM (conteneur « has-porte », nginx sans root), régénérée à chaque appel à partir des fiches :
+# Une porte par VM (conteneur « sage-porte », nginx sans root), régénérée à chaque appel à partir des fiches :
 #   - pour chaque agent de APPLIS dont la fiche déclare un flux entrant, elle accepte
 #       https://<VM>:<PORTE_PORT>/<agent>/<chemin>
 #     seulement avec la clé d'accès de cet agent (en-tête « Authorization: Bearer <clé> »),
-#     seulement pour les actions déclarées (méthode + chemin), et transmet à la cage (CAGE_IP:ENTRANT_PORT) ;
+#     seulement pour les actions déclarées (méthode + chemin), et transmet au bac à sable (CAGE_IP:ENTRANT_PORT) ;
 #   - tout le reste : 401 (sans clé ou mauvaise clé), 403 (méthode non déclarée), 404 (chemin non déclaré) ;
 #   - la clé d'accès n'est jamais transmise à l'agent.
 # La porte rejoint le réseau de chaque agent interrogé avec l'adresse .5 ; le pare-feu (étape 40) n'y laisse
-# passer que porte → cage sur le port déclaré. Sans agent interrogé, la porte est arrêtée et retirée.
+# passer que porte → bac à sable sur le port déclaré. Sans agent interrogé, la porte est arrêtée et retirée.
 #
-# Fichiers : /etc/has/porte/tls (certificat ; auto-signé si absent : en prod, « sudo has certificat » avec celui des HCL),
-#            /etc/has/porte/cles/<agent> (clé d'accès, générée si absente : « sudo has acces <agent> »),
-#            /etc/has/porte/nginx.conf (généré, contient les clés), /var/lib/has/porte/docker-compose.yml (généré).
+# Fichiers : /etc/sage/porte/tls (certificat ; auto-signé si absent : en prod, « sudo sage certificat » avec celui des HCL),
+#            /etc/sage/porte/cles/<agent> (clé d'accès, générée si absente : « sudo sage acces <agent> »),
+#            /etc/sage/porte/nginx.conf (généré, contient les clés), /var/lib/sage/porte/docker-compose.yml (généré).
 
 source "$(dirname "$0")/commun.sh"
 exiger_root
@@ -23,12 +23,12 @@ charger_config
 
 titre "60 — Porte d'entrée (interroger les agents)"
 
-PROJET="has-porte"
+PROJET="sage-porte"
 COMPOSE_PORTE="$PORTE_GENERE/docker-compose.yml"
 CONF="$PORTE_DIR/nginx.conf"
 U="$(uid_hote_de "$PORTE_UID")"
 
-# --- Les agents interrogés : « nom|réseau|ip de la cage|ip de la porte|port|actions|en-tête vers l'agent »
+# --- Les agents interrogés : « nom|réseau|ip du bac à sable|ip de la porte|port|actions|en-tête vers l'agent »
 # (en-tête vers l'agent : le mot de passe propre de l'agent, « secrets » de sa fiche avec « porte: basic|bearer »)
 AGENTS=()
 for a in ${APPLIS:-}; do
@@ -38,8 +38,8 @@ for a in ${APPLIS:-}; do
 done
 
 if [ "${#AGENTS[@]}" -eq 0 ]; then
-  if docker ps -a --format '{{.Names}}' | grep -qx has-porte; then
-    [ -f "$COMPOSE_PORTE" ] && docker compose -p "$PROJET" -f "$COMPOSE_PORTE" down >/dev/null 2>&1 || docker rm -f has-porte >/dev/null 2>&1 || true
+  if docker ps -a --format '{{.Names}}' | grep -qx sage-porte; then
+    [ -f "$COMPOSE_PORTE" ] && docker compose -p "$PROJET" -f "$COMPOSE_PORTE" down >/dev/null 2>&1 || docker rm -f sage-porte >/dev/null 2>&1 || true
     ok "aucun agent interrogé : porte d'entrée arrêtée et retirée"
   else
     info "aucun agent interrogé : pas de porte d'entrée"
@@ -56,11 +56,11 @@ install -d -m 755 "$PORTE_GENERE"
 install -d -m 500 -o "$U" -g "$U" "$PORTE_DIR/tls"
 if [ ! -s "$PORTE_DIR/tls/cert.pem" ] || [ ! -s "$PORTE_DIR/tls/cle.pem" ]; then
   openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=$(hostname -f 2>/dev/null || hostname)" \
-    -keyout "$PORTE_DIR/tls/cle.pem" -out "$PORTE_DIR/tls/cert.pem" >/dev/null 2>&1 || erreur "création du certificat impossible (openssl)"
+    -keyout "$PORTE_DIR/tls/cle.pem" -out "$PORTE_DIR/tls/cert.pem" >/dev/null 2>&1 || erreur "création du certificat de la porte impossible (openssl)" "sudo apt-get install -y openssl ; puis relancer"
   avert "certificat AUTO-SIGNÉ créé ($PORTE_DIR/tls) : en prod, le remplacer par celui des HCL (cert.pem, cle.pem)"
 fi
 if [ "$MODE" = "prod" ] && [ "$(openssl x509 -in "$PORTE_DIR/tls/cert.pem" -noout -subject)" = "subject=$(openssl x509 -in "$PORTE_DIR/tls/cert.pem" -noout -issuer | sed 's/^issuer=//')" ]; then
-  avert "mode prod avec un certificat AUTO-SIGNÉ : installer celui des HCL (sudo has certificat <cert> <clé>)"
+  avert "mode prod avec un certificat AUTO-SIGNÉ : installer celui des HCL (sudo sage certificat <cert> <clé>)"
 fi
 chown "$U:$U" "$PORTE_DIR/tls" "$PORTE_DIR/tls/cert.pem" "$PORTE_DIR/tls/cle.pem"
 chmod 500 "$PORTE_DIR/tls"; chmod 400 "$PORTE_DIR/tls/cert.pem" "$PORTE_DIR/tls/cle.pem"
@@ -84,15 +84,15 @@ http {
   client_max_body_size 10m;
   map_hash_bucket_size 128;   # les clés d'accès sont longues
   # Journal : qui, quoi, résultat (jamais l'en-tête Authorization)
-  log_format has '$time_iso8601 $remote_addr agent=$has_agent "$request_method $uri" $status $request_time';
-  access_log /dev/stdout has;
+  log_format sage '$time_iso8601 $remote_addr agent=$sage_agent "$request_method $uri" $status $request_time';
+  access_log /dev/stdout sage;
 EOF
   for l in "${AGENTS[@]}"; do
     IFS='|' read -r nom _ _ _ _ _ _ <<< "$l"
     f="$PORTE_DIR/cles/$nom"
     if [ ! -s "$f" ]; then
       ( umask 077; openssl rand -hex 24 > "$f" )
-      avert "clé d'accès créée pour $nom : la lire avec « sudo has acces $nom » et la transmettre à l'appelant" >&2
+      avert "clé d'accès créée pour $nom : la lire avec « sudo sage acces $nom » et la transmettre à l'appelant" >&2
     fi
     chmod 600 "$f"
     var="${nom//-/_}"
@@ -101,10 +101,10 @@ EOF
   cat <<'EOF'
   server {
     listen 8443 ssl;
-    ssl_certificate /etc/has-porte/cert.pem;
-    ssl_certificate_key /etc/has-porte/cle.pem;
+    ssl_certificate /etc/sage-porte/cert.pem;
+    ssl_certificate_key /etc/sage-porte/cle.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
-    set $has_agent "-";
+    set $sage_agent "-";
 EOF
   for l in "${AGENTS[@]}"; do
     IFS='|' read -r nom _ ip _ port actions entete <<< "$l"
@@ -124,10 +124,10 @@ EOF
     for c in "${ORDRE[@]}"; do
       cat <<EOF
     location ~ ^/$nom($(chemin_regex "$c"))\$ {
-      set \$has_agent $nom;
+      set \$sage_agent $nom;
       if (\$cle_$var = 0) { return 401; }
       limit_except${METH[$c]} { deny all; }
-      proxy_set_header Authorization "$entete";   # clé HAS retirée ; mot de passe propre de l'agent ajouté s'il en a un
+      proxy_set_header Authorization "$entete";   # clé SAGE retirée ; mot de passe propre de l'agent ajouté s'il en a un
       proxy_set_header X-Forwarded-For \$remote_addr;
       proxy_http_version 1.1;
       proxy_buffering off;              # réponses transmises au fil de l'eau (un LLM écrit petit à petit)
@@ -135,7 +135,7 @@ EOF
       proxy_send_timeout 300s;
       rewrite ^/$nom(/.*)\$ \$1 break;
       proxy_pass http://$ip:$port;
-      add_header X-HAS-Amont \$upstream_status always;   # présent seulement si l'agent a répondu (contrôle)
+      add_header X-SAGE-Amont \$upstream_status always;   # présent seulement si l'agent a répondu (contrôle)
     }
 EOF
     done
@@ -154,18 +154,18 @@ EOF
   echo "services:"
   echo "  porte:"
   echo "    image: $PORTE_IMAGE"
-  echo "    container_name: has-porte"
+  echo "    container_name: sage-porte"
   echo "    restart: unless-stopped"
   echo "    read_only: true"
   echo "    tmpfs: [\"/tmp:size=32m\"]"
   echo "    cap_drop: [ALL]"
   echo "    security_opt: [\"no-new-privileges:true\"]"
   echo "    pids_limit: 128"
-  echo "    mem_limit: 256m"
+  echo "    mem_limit: ${PORTE_MO}m"
   echo "    ports: [\"$PORTE_PORT:8443\"]"
   echo "    volumes:"
   echo "      - $CONF:/etc/nginx/nginx.conf:ro"
-  echo "      - $PORTE_DIR/tls:/etc/has-porte:ro"
+  echo "      - $PORTE_DIR/tls:/etc/sage-porte:ro"
   echo "    networks:"
   for l in "${AGENTS[@]}"; do
     IFS='|' read -r _ reseau _ ipp _ _ _ <<< "$l"
@@ -181,15 +181,15 @@ EOF
 # --- Vérifier la configuration avec nginx lui-même avant de la mettre en place
 install -m 400 -o "$U" -g "$U" "$TMP_CONF" "$CONF.essai"; rm -f "$TMP_CONF"
 if ! SORTIE="$(docker run --rm --read-only --tmpfs /tmp -v "$CONF.essai:/etc/nginx/nginx.conf:ro" \
-                 -v "$PORTE_DIR/tls:/etc/has-porte:ro" "$PORTE_IMAGE" nginx -t 2>&1)"; then
+                 -v "$PORTE_DIR/tls:/etc/sage-porte:ro" "$PORTE_IMAGE" nginx -t 2>&1)"; then
   rm -f "$CONF.essai" "$COMPOSE_PORTE.nouveau"
   echo "$SORTIE" | tail -n 5
-  erreur "configuration de la porte refusée par nginx : rien n'a été changé"
+  erreur "configuration de la porte refusée par nginx : rien n'a été changé, la porte actuelle continue de tourner" "si une fiche vient d'être changée (actions du flux entrant), revenir à la précédente et relancer" "$CORR_SYSTEME"
 fi
 # Rien n'a changé et la porte tourne : on ne la redémarre pas (pas de coupure pour les agents interrogés)
 branchee() {   # la porte tourne et est bien branchée sur le réseau de chaque agent interrogé
-  [ "$(docker inspect -f '{{.State.Running}}' has-porte 2>/dev/null)" = "true" ] || return 1
-  local res l r; res="$(docker inspect -f '{{json .NetworkSettings.Networks}}' has-porte 2>/dev/null)"
+  [ "$(docker inspect -f '{{.State.Running}}' sage-porte 2>/dev/null)" = "true" ] || return 1
+  local res l r; res="$(docker inspect -f '{{json .NetworkSettings.Networks}}' sage-porte 2>/dev/null)"
   for l in "${AGENTS[@]}"; do IFS='|' read -r _ r _ _ _ _ _ <<< "$l"; grep -qF "\"$r\"" <<<"$res" || return 1; done
 }
 if cmp -s "$CONF.essai" "$CONF" && cmp -s "$COMPOSE_PORTE.nouveau" "$COMPOSE_PORTE" && branchee; then
@@ -200,14 +200,14 @@ else
   mv -f "$COMPOSE_PORTE.nouveau" "$COMPOSE_PORTE"
   # --- (Re)démarrer la porte avec la nouvelle configuration
   docker compose -p "$PROJET" -f "$COMPOSE_PORTE" up -d --force-recreate --remove-orphans >/dev/null 2>&1 \
-    || { docker compose -p "$PROJET" -f "$COMPOSE_PORTE" up -d --force-recreate --remove-orphans; erreur "la porte d'entrée ne démarre pas"; }
+    || { docker compose -p "$PROJET" -f "$COMPOSE_PORTE" up -d --force-recreate --remove-orphans; erreur "la porte d'entrée ne démarre pas" "voir sa cause : docker logs --tail 20 sage-porte" "$CORR_SYSTEME"; }
   sleep 2
 fi
-[ "$(docker inspect -f '{{.State.Running}}' has-porte 2>/dev/null)" = "true" ] \
-  || { docker logs --tail 20 has-porte 2>&1; erreur "la porte d'entrée ne tourne pas"; }
+[ "$(docker inspect -f '{{.State.Running}}' sage-porte 2>/dev/null)" = "true" ] \
+  || { docker logs --tail 20 sage-porte 2>&1; erreur "la porte d'entrée ne tourne pas (ses dernières lignes sont juste au-dessus)" "$CORR_SYSTEME"; }
 for l in "${AGENTS[@]}"; do
   IFS='|' read -r nom _ ip _ port actions entete <<< "$l"
   ajout=""; [ -z "$entete" ] || ajout=" ; mot de passe propre de l'agent ajouté par la porte"
   ok "porte : https://<VM>:$PORTE_PORT/$nom/… → $ip:$port (${actions:-tous les chemins})$ajout"
 done
-ok "porte d'entrée en service (conteneur has-porte, port $PORTE_PORT de la VM)"
+ok "porte d'entrée en service (conteneur sage-porte, port $PORTE_PORT de la VM)"

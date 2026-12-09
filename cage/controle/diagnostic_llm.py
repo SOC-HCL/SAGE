@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-diagnostic_llm.py — mesure, DEPUIS LA CAGE (sous nono), comment l'appli joint son LLM.
-Lancé par « sudo has diagnostic-llm <appli> ». Ne fait rien de dangereux : quelques requêtes GET.
+diagnostic_llm.py — mesure, DEPUIS LE BAC À SABLE (sous nono), comment l'appli joint son LLM.
+Lancé par « sudo sage diagnostic-llm <appli> ». Ne fait rien de dangereux : quelques requêtes GET.
 
 Sous nono, deux chemins sont mesurés, plusieurs fois chacun :
   1. le TUNNEL direct (HTTPS_PROXY de nono, requête CONNECT) — découpé en 3 temps pour savoir
@@ -10,7 +10,7 @@ Sous nono, deux chemins sont mesurés, plusieurs fois chacun :
 Pour le tunnel, on note aussi QUI signe le certificat reçu : si c'est nono et non le vrai
 certificat du site, nono intercepte (déchiffre puis rechiffre) la connexion.
 
-Avec --sans-nono (lancé sur le réseau de la cage mais SANS nono, même conteneur durci) : accès direct,
+Avec --sans-nono (lancé sur le réseau du bac à sable mais SANS nono, même conteneur durci) : accès direct,
 découpé en résolution DNS / connexion TCP / TLS / réponse HTTP. Sert de témoin : si ce chemin est
 instable lui aussi, la cause est le réseau, Docker ou le pare-feu ; s'il est stable, c'est nono.
 
@@ -74,7 +74,7 @@ def essai_tunnel(proxy, hote, chemin, delai):
         r["certificat_signe_par"] = emetteur(tls.getpeercert())
         r["tls"] = tls.version()
         etape = "réponse HTTP du serveur"
-        tls.sendall(f"GET {chemin} HTTP/1.1\r\nHost: {hote}\r\nUser-Agent: has-diagnostic\r\nConnection: close\r\n\r\n".encode())
+        tls.sendall(f"GET {chemin} HTTP/1.1\r\nHost: {hote}\r\nUser-Agent: sage-diagnostic\r\nConnection: close\r\n\r\n".encode())
         r["http"] = lire_entete(tls)
         r["t_http"] = round(time.monotonic() - t0, 2)
         r["resultat"] = "OK"
@@ -102,7 +102,7 @@ def essai_direct(hote, chemin, delai):
         r["t_tls"] = round(time.monotonic() - t0, 2)
         r["certificat_signe_par"] = emetteur(tls.getpeercert())
         etape = "réponse HTTP du serveur"
-        tls.sendall(f"GET {chemin} HTTP/1.1\r\nHost: {hote}\r\nUser-Agent: has-diagnostic\r\nConnection: close\r\n\r\n".encode())
+        tls.sendall(f"GET {chemin} HTTP/1.1\r\nHost: {hote}\r\nUser-Agent: sage-diagnostic\r\nConnection: close\r\n\r\n".encode())
         r["http"] = lire_entete(tls)
         r["t_http"] = round(time.monotonic() - t0, 2)
         r["resultat"] = "OK"
@@ -143,7 +143,7 @@ def main():
 
     resultats = []
     if a.sans_nono:
-        print("Réseau de la cage, SANS nono (témoin) :")
+        print("Réseau du bac à sable, SANS nono (témoin) :")
         for chemin in ("/", "/v1/models"):
             for i in range(a.essais):
                 r = essai_direct(a.hote, chemin, a.delai)
@@ -159,7 +159,7 @@ def main():
 
     proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
     base = os.environ.get(f"{a.nom_credential.upper()}_BASE_URL")
-    print("Environnement vu par l'appli dans la cage :")
+    print("Environnement vu par l'appli dans le bac à sable :")
     print(f"  HTTPS_PROXY        : {'présent' if proxy else 'ABSENT'}")
     print(f"  {a.nom_credential.upper()}_BASE_URL : {base or 'ABSENT'}")
     print(f"  SSL_CERT_FILE      : {os.environ.get('SSL_CERT_FILE', '(non défini)')}")

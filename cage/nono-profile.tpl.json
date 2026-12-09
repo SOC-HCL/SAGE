@@ -1,8 +1,8 @@
 {
   "meta": {
-    "name": "has",
+    "name": "sage",
     "version": "1.0.0",
-    "description": "HAS : appli tierce non vérifiée — lecture minimale, écriture dans /app/data uniquement, sortie réseau vers les flux déclarés seulement, clés injectées par le proxy"
+    "description": "SAGE : appli tierce non vérifiée — lecture minimale, écriture dans /app/data uniquement, sortie réseau vers les flux déclarés seulement, clés injectées par le proxy"
   },
   "extends": "default",
   "workdir": {

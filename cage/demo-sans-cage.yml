@@ -1,5 +1,5 @@
-# demo-sans-cage.yml — UNIQUEMENT pour la démo (mode test) : le même agent SANS cage.
-# Ajouté au gabarit par « has demo » seulement ; refusé en mode prod. Jamais pour une vraie appli.
+# demo-sans-cage.yml — UNIQUEMENT pour la démo (mode test) : le même agent SANS bac à sable.
+# Ajouté au gabarit par « sage demo » seulement ; refusé en mode prod. Jamais pour une vraie appli.
 # Sans isolation des utilisateurs (userns_mode: host), en root, sans nono, sans limites,
 # clé en clair dans l'environnement : sert à montrer « avant / après ».
 services:

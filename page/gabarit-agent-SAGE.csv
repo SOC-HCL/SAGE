@@ -1,6 +1,6 @@
-﻿# Fiche d'un agent pour l'Hospital Agent Sandbox (HAS) des HCL — à remplir par le fournisseur, dans Excel.
+﻿# Fiche d'un agent pour l'Secure Agent Guarded Environment (SAGE) des HCL — à remplir par le fournisseur, dans Excel.
 # Remplir la 3e colonne. Ne pas changer les deux premières. Ne jamais écrire de clé ni de mot de passe : le SOC les dépose lui-même.
-# À renvoyer avec l'image de l'agent (fichier .tar : docker save -o agent.tar editeur/agent:1.0) et, par un autre canal, son empreinte (sha256sum agent.tar).
+# À renvoyer avec l'image de l'agent (fichier .tar : docker save -o agent.tar editeur/agent:1.0, ou avec Podman : podman save --format docker-archive -o agent.tar editeur/agent:1.0) et, par un autre canal, son empreinte (sha256sum agent.tar).
 partie;champ;valeur;question
 agent;docker_run;;Si votre documentation donne une commande docker run pour lancer l'agent, collez-la ici telle quelle (elle pré-remplit le reste).
 agent;nom;;Nom court de l'agent (minuscules, chiffres, tirets). Ex. assistant-cr
@@ -18,7 +18,7 @@ agent;tmp;256m;Taille de /tmp dont il a besoin (au plus la moitié de la mémoir
 agent;travail;;Dossier de travail, sous /app/data (facultatif). Ex. /app/data/travail
 # Lignes facultatives, une par élément :
 #   variable;NOM;valeur          réglage non secret à lui donner. Ex. variable;XDG_CONFIG_HOME;/app/data/config
-#   secret;NOM;generee;porte;utilisateur   mot de passe de SA propre interface : NOM SEULEMENT. generee (créé par HAS) ou saisie (par le SOC) ;
+#   secret;NOM;generee;porte;utilisateur   mot de passe de SA propre interface : NOM SEULEMENT. generee (créé par SAGE) ou saisie (par le SOC) ;
 #                                           porte : aucune, bearer ou basic (ajouté à chaque requête) ; utilisateur pour basic. Ex. secret;OPENCODE_PASSWORD;generee;basic;opencode
 #   fichier;/chemin;contenu      fichier de configuration posé en lecture seule (contenu sur plusieurs lignes possible), sans aucune clé
 #   lecture;/chemin              dossier qu'il doit lire en plus de son image. Ex. lecture;/etc/python3.11
@@ -43,7 +43,7 @@ comportement;conteneurs;;Lance-t-il des conteneurs (Docker, Podman) ou utilise-t
 comportement;root;;Démarre-t-il d'habitude en root (s6, gosu, chown…) ?
 partie;type;destination;port;authentification;nom court;variable de la clé
 flux;api-cle;https://api.scaleway.ai;443;cle-api;scaleway;SCALEWAY_API_KEY
-# Une ligne par connexion. Le LLM de HAS (Scaleway) est déjà là. Types : api-cle (HTTPS sortant avec clé), entrant (on interroge l'agent), base, agent, autre.
+# Une ligne par connexion. Le LLM de SAGE (Scaleway) est déjà là. Types : api-cle (HTTPS sortant avec clé), entrant (on interroge l'agent), base, agent, autre.
 # Agent interrogé (permanent) : flux;entrant;;<port d'écoute>;cle-api;utilisateurs;   Ex. flux;entrant;;8080;cle-api;utilisateurs;
 partie;nom court du flux;action en clair;méthode;chemin
 action;scaleway;générer une réponse;POST;/v1/chat/completions

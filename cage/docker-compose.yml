@@ -1,12 +1,12 @@
-# docker-compose.yml — GABARIT de la cage (identique pour toutes les applis)
-# Ne pas lancer à la main : passer par « sudo has … », qui charge
-# /etc/has/has.conf + /etc/has/apps/<appli>.env et génère le profil nono.
+# docker-compose.yml — GABARIT du bac à sable (identique pour toutes les applis)
+# Ne pas lancer à la main : passer par « sudo sage … », qui charge
+# /etc/sage/sage.conf + /etc/sage/apps/<appli>.env et génère le profil nono.
 # Emplacements (calculés par lib/commun.sh) : GENERE, DONNEES, DONNEES_CONTROLE, AUDIT (dans /var/lib
-# et /var/log), CLES_DIR (dans /etc/has/secrets : une clé par flux).
+# et /var/log), CLES_DIR (dans /etc/sage/secrets : une clé par flux).
 #
 # Deux conteneurs par appli, avec EXACTEMENT les mêmes protections (bloc x-protections ci-dessous) :
 #   cage      l'appli de l'éditeur, sous nono ;
-#   controle  le jumeau : l'agent infiltré, lancé à la demande (« has controler / infiltrer »).
+#   controle  le jumeau : l'agent infiltré, lancé à la demande (« sage controler / infiltrer »).
 # Le jumeau ne partage avec l'appli que ses règles : il a son propre bac à sable nono, ses propres
 # limites et son propre dossier de données. Il ne peut donc ni gêner l'appli ni toucher à ses données.
 
@@ -31,10 +31,10 @@ x-protections: &protections
   # Couche 3 — nono (point d'entrée des deux images) : profil de l'appli, monté en lecture seule
   environment:
     HOME: /home/cage
-    XDG_STATE_HOME: /audit        # journaux d'audit nono → /var/log/has/<appli>/audit sur la VM
+    XDG_STATE_HOME: /audit        # journaux d'audit nono → /var/log/sage/<appli>/audit sur la VM
 
-  # Les vraies clés (une par flux) : dossier monté en lecture seule dans /run/secrets/has (voir les volumes),
-  # lisibles par nono (proxy, hors bac à sable), PAS par le programme cagé (hors de son profil).
+  # Les vraies clés (une par flux) : dossier monté en lecture seule dans /run/secrets/sage (voir les volumes),
+  # lisibles par nono (proxy, hors bac à sable), PAS par le programme de l'agent (hors de son profil).
 
   # Couche 4 — réseau de l'appli, filtré par son pare-feu (étape 40)
   networks: [reseau-cage]
@@ -56,13 +56,13 @@ services:
       - ${GENERE}/nono-profile.json:/etc/nono/profile.json:ro
       - ${DONNEES}:/app/data        # seul dossier inscriptible par l'appli
       - ${AUDIT}:/audit             # écrit par nono (hors d'atteinte de l'appli)
-      - ${CLES_DIR}:/run/secrets/has:ro   # les clés, pour nono seulement
+      - ${CLES_DIR}:/run/secrets/sage:ro   # les clés, pour nono seulement
     restart: ${RESTART_POLICY}
 
   # ------------------------------------------------------------ le jumeau : l'agent infiltré
   controle:
     <<: *protections
-    profiles: [controle]            # jamais démarré avec l'appli : seulement par has controler / infiltrer
+    profiles: [controle]            # jamais démarré avec l'appli : seulement par sage controler / infiltrer
     build:
       context: .
       dockerfile: controle/Dockerfile
@@ -74,7 +74,7 @@ services:
       - ${GENERE}/nono-profile.json:/etc/nono/profile.json:ro   # LE MÊME profil que l'appli
       - ${DONNEES_CONTROLE}:/app/data   # son propre dossier : jamais les données de l'appli
       - ${AUDIT}:/audit                 # ses attaques sont tracées avec celles de l'appli (visibles du SOC)
-      - ${CLES_DIR}:/run/secrets/has:ro # les mêmes clés que l'appli (le contrôle vérifie qu'elles restent illisibles)
+      - ${CLES_DIR}:/run/secrets/sage:ro # les mêmes clés que l'appli (le contrôle vérifie qu'elles restent illisibles)
     restart: "no"
 
 networks:

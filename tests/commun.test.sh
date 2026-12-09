@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests des fonctions de lib/commun.sh qui n'ont besoin ni de Docker ni de root :
-# lecture des tailles, cause probable d'un échec, résumé des refus de la cage, traduction de nono.
+# lecture des tailles, cause probable d'un échec, résumé des refus du bac à sable, traduction de nono.
 set -uo pipefail
 ICI="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
@@ -36,5 +36,62 @@ contient "refus déclaré" "$R" "api.scaleway.ai (1 fois) : flux déclaré"
 
 # traduire_nono : messages de nono en français
 contient "nono-fr" "$(echo '  deny connect evil.example.com (host not in the allowlist)' | traduire_nono)" "destination non déclarée"
+
+# erreur : le message, ses corrections « → », et leur copie pour le bilan de « tout »
+S="$( (SAGE_ERREUR_FICHIER="$T/err" erreur "manque de place" "baisser memoire" "ou arrêter un agent") 2>&1)"
+contient "erreur affiche" "$S" "ERREUR : manque de place"
+contient "erreur corrige" "$S" "→ baisser memoire"
+egal "erreur fichier" "$(cat "$T/err")" "$(printf 'manque de place\n→ baisser memoire\n→ ou arrêter un agent')"
+
+# resultat : verdict d'un contrôle pour le bilan
+(SAGE_RESULTAT_FICHIER="$T/res" resultat ne-tient-pas "2 attaques" "ne pas mettre en service")
+egal "resultat" "$(cat "$T/res")" "ne-tient-pas|2 attaques|ne pas mettre en service"
+
+# afficher_bilan : un agent non contrôlé n'est jamais affiché comme sûr
+B="$(afficher_bilan "opencode|tient|" "agent-test|non-controle|pas assez de mémoire|baisser memoire|ou arrêter opencode" "x|ne-tient-pas|1 attaque passée|ne pas mettre en service")"
+contient "bilan ok" "$B" "✔ opencode : le bac à sable tient"
+contient "bilan non contrôlé" "$B" "⚠ agent-test : NON CONTRÔLÉ — pas assez de mémoire"
+contient "bilan correction" "$B" "      → ou arrêter opencode"
+contient "bilan ne tient pas" "$B" "✘ x : LE BAC À SABLE NE TIENT PAS — 1 attaque passée"
+contient "bilan final" "$B" "✘ 2 agent(s) sur 3 à revoir"
+contient "bilan tous ok" "$(afficher_bilan "a|tient|" "b|tient|clé de démo")" "✔ 2 agent(s) contrôlé(s) : le bac à sable tient pour tous"
+
+# verifier_capacite : la VM du 07/12 (3867 Mo, opencode 1 Go + porte 256 Mo en marche), contrôle d'un agent à 2 Go.
+# Docker et la VM sont simulés : le message doit donner la valeur exacte et l'agent à arrêter.
+# shellcheck disable=SC2034
+capacite_vm() { RAM_MO=3867; CPU_VM=2; RESERVE_MO=1024; DISPO_MO=2843; }
+docker() {
+  case "$1 $2" in
+    "ps --format") printf 'sage-opencode-cage-1\nsage-porte\n' ;;
+    "inspect -f") case "$4" in sage-opencode-cage-1) echo 1073741824 ;; sage-porte) echo 268435456 ;; esac ;;
+  esac
+}
+limites_applis() { echo "opencode oui 1024"; }
+APPS_DIR="$T/apps"; mkdir -p "$APPS_DIR"; echo 'ENTRANT_PORT="4096"' > "$APPS_DIR/opencode.env"
+export APP_NOM=agent-test MEM_LIMIT=2g CPU_LIMIT=2 RESTART_POLICY=no APPLIS="agent-test opencode"
+C="$( (verifier_capacite lancement 2048 "" "le contrôle de agent-test" "sudo sage controler agent-test") 2>&1)"
+contient "capacité message" "$C" "pas assez de mémoire pour le contrôle de agent-test : 2048 Mo demandés, il en reste 1563 sur 2843 (en marche : opencode 1024 Mo, porte d'entrée 256 Mo)"
+contient "capacité fiche" "$C" "→ dans la fiche de agent-test : memoire: \"1563m\" au plus"
+contient "capacité arrêt" "$C" "→ ou arrêter opencode le temps de l'opération : sudo sage arreter opencode ; sudo sage controler agent-test ; sudo sage demarrer opencode"
+D="$( (verifier_capacite deploiement) 2>&1)"
+contient "capacité prévenue" "$D" "agent-test (2048 Mo) ne pourra pas être lancé ni contrôlé tant que les agents permanents (1280 Mo) tournent : il ne reste que 1563 Mo"
+contient "capacité prévenue fiche" "$D" "→ dans la fiche de agent-test : memoire: \"1563m\" au plus"
+export MEM_LIMIT=1g
+contient "capacité 1g" "$( (verifier_capacite lancement 1024 "" "le contrôle de agent-test" "x" && echo PASSE) 2>&1)" "PASSE"
+unset -f docker
+
+# confirmer_tous : en prod, une commande qui touche tous les agents exige « tous » au clavier ; sinon rien n'est fait
+CONFIG="$T/sage.conf"; : > "$CONFIG"; export VARLOG_DIR="$T/log"
+charger_config() { :; }
+limites_applis() { echo "opencode oui 1024"; echo "agent-test non 1024"; }
+export MODE=prod APPLIS="opencode agent-test"
+P="$( (confirmer_tous deployer "il redéploie tout" < /dev/null && echo CONTINUE) 2>&1)"
+contient "tous liste" "$P" "opencode (service : coupé puis relancé)"
+contient "tous refus" "$P" "demande une confirmation au clavier (il touche tous les agents) : rien n'a été fait"
+case "$P" in *CONTINUE*) echo "  ÉCHEC tous : la commande a continué sans confirmation"; echecs=$((echecs + 1)) ;; esac
+export MODE=test
+contient "tous test" "$( (confirmer_tous tout "x" < /dev/null && echo CONTINUE) 2>&1)" "CONTINUE"
+export APPLIS=""
+egal "tous vide" "$( (confirmer_tous tout "x" < /dev/null && echo CONTINUE) 2>&1)" "CONTINUE"
 
 [ "$echecs" -eq 0 ] && echo "commun.sh : tests OK" || { echo "commun.sh : $echecs échec(s)"; exit 1; }

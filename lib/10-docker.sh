@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 10-docker.sh — installe Docker Engine + compose depuis le dépôt officiel.
 # Idempotent : ne réinstalle pas si déjà présent à la bonne version.
-#   Appelé par : sudo has installer | tout
+#   Appelé par : sudo sage installer | tout
 
 source "$(dirname "$0")/commun.sh"
 exiger_root
@@ -39,13 +39,13 @@ fi
 
 # jq est aussi requis par l'étape 20 (modification de daemon.json)
 command -v jq >/dev/null || apt-get install -y -qq jq >/dev/null
-# python3-yaml : lecture des fiches d'agent (has generer)
+# python3-yaml : lecture des fiches d'agent (sage generer)
 python3 -c 'import yaml' 2>/dev/null || apt-get install -y -qq python3-yaml >/dev/null
 
 # --- Vérifications
-systemctl is-active --quiet docker && ok "service docker actif" || erreur "service docker inactif"
+systemctl is-active --quiet docker && ok "service docker actif" || erreur "le service Docker ne tourne pas" "sudo systemctl restart docker ; puis relancer" "si besoin, la cause : sudo journalctl -u docker -n 50"
 ok "compose : $(docker compose version --short)"
-docker run --rm hello-world >/dev/null 2>&1 && ok "test hello-world réussi" || erreur "docker run hello-world a échoué"
+docker run --rm hello-world >/dev/null 2>&1 && ok "test hello-world réussi" || erreur "Docker est installé mais ne lance pas de conteneur (hello-world a échoué)" "vérifier l'accès de la VM à Docker Hub, puis relancer" "la cause : sudo journalctl -u docker -n 50"
 
 # Rappel sécurité : personne dans le groupe docker (= root de la VM)
 MEMBRES="$(getent group docker | cut -d: -f4)"

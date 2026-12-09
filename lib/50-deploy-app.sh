@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 50-deploy-app.sh — déploie (ou met à jour) une appli dans sa cage. Aucune question posée.
-#   Appelé par : sudo has deployer <appli> | tout
-# Mise à jour d'une appli = changer APP_IMAGE / APP_IMAGE_BASE dans /etc/has/apps/<appli>.env,
-# puis relancer « sudo has deployer <appli> ».
+# 50-deploy-app.sh — déploie (ou met à jour) une appli dans son bac à sable. Aucune question posée.
+#   Appelé par : sudo sage deployer <appli> | tout
+# Mise à jour d'une appli = changer APP_IMAGE / APP_IMAGE_BASE dans /etc/sage/apps/<appli>.env,
+# puis relancer « sudo sage deployer <appli> ».
 
 source "$(dirname "$0")/commun.sh"
 exiger_root
@@ -18,43 +18,43 @@ rendre_profil
 ok "profil nono à jour : $GENERE/nono-profile.json"
 [ ! -f "$GENERE/compose-agent.yml" ] || ok "fichiers de configuration et dossier de travail de l'agent : $GENERE/compose-agent.yml"
 
-# --- Les clés d'API, une par flux (jamais affichées, jamais dans le kit). Vraie clé : sudo has cle <appli> [<flux>]
+# --- Les clés d'API, une par flux (jamais affichées, jamais dans le kit). Vraie clé : sudo sage cle <appli> [<flux>]
 U="$(uid_hote)"
 for ((i = 1; i <= FLUX_NB; i++)); do
   F="$(cle_fichier "$i")"; N="$(cle_nom "$i")"
   if [ ! -s "$F" ]; then
     if [ "$MODE" = "test" ]; then
       printf '%s' "$CLE_DEMO" > "$F"
-      avert "flux $N : pas de clé, clé de DÉMO générée (mode test). Vraie clé : sudo has cle $APP_NOM $N"
+      avert "flux $N : pas de clé, clé de DÉMO générée (mode test). Vraie clé : sudo sage cle $APP_NOM $N"
     else
-      erreur "flux $N : clé absente (mode prod) : la déposer avec « sudo has cle $APP_NOM $N »"
+      erreur "flux $N : clé absente (mode prod) : la déposer avec « sudo sage cle $APP_NOM $N »"
     fi
   fi
   if cle_demo "$F"; then
-    [ "$MODE" = "test" ] || erreur "flux $N : clé de démo refusée en mode prod : « sudo has cle $APP_NOM $N »"
+    [ "$MODE" = "test" ] || erreur "flux $N : clé de démo refusée en mode prod : « sudo sage cle $APP_NOM $N »"
     avert "flux $N : clé de démo, l'appel réel sera refusé par le serveur (signalé en INFO), le reste est valable"
   fi
   chown "$U:$U" "$F"
   chmod 400 "$F"
-  ok "flux $N : clé présente ($(wc -c < "$F") caractères) : $F, propriétaire uid $U sur la VM (= uid $APP_UID dans la cage), droits 400"
+  ok "flux $N : clé présente ($(wc -c < "$F") caractères) : $F, propriétaire uid $U sur la VM (= uid $APP_UID dans le bac à sable), droits 400"
 done
 
 # --- Image (sortie détaillée de la construction dans un fichier journal)
 DETAIL="$(journal_detail 50)"
 info "construction de l'image (détail : $DETAIL)…"
-compose --profile controle build cage controle >"$DETAIL" 2>&1 || { tail -n 20 "$DETAIL"; erreur "construction de l'image échouée (détail : $DETAIL)"; }
+compose --profile controle build cage controle >"$DETAIL" 2>&1 || { tail -n 20 "$DETAIL"; erreur "construction de l'image échouée (20 dernières lignes ci-dessus, tout dans $DETAIL)" "si l'image de l'agent est en cause : vérifier qu'elle est chargée (docker image ls), sinon sudo sage ajouter … --image ~/<fichier>.tar" "$CORR_SYSTEME"; }
 ok "images prêtes : $APP_IMAGE (l'appli) et $IMAGE_CONTROLE (le jumeau de contrôle)"
 
 # --- Réseau : s'il existe déjà mais qu'il a été créé pour l'autre cas (agent interrogé ou non : fermeture entre
-# conteneurs, adresses fixes), compose refuserait de le réutiliser. On le recrée (la cage redémarre).
+# conteneurs, adresses fixes), compose refuserait de le réutiliser. On le recrée (le bac à sable redémarre).
 RESEAU="$(reseau_cage)"
 if docker network inspect "$RESEAU" >/dev/null 2>&1; then
   ICC="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.enable_icc"}}' "$RESEAU" 2>/dev/null || true)"
   [ "$ICC" != "<no value>" ] || ICC=""   # réglage absent : Docker peut l'afficher ainsi
   ATTENDU=""; [ -z "$ENTRANT_PORT" ] || ATTENDU="false"
   if [ "${ICC:-}" != "$ATTENDU" ]; then
-    info "réseau $RESEAU à recréer (l'agent devient ou cesse d'être interrogé) : la cage redémarre"
-    docker network disconnect -f "$RESEAU" has-porte >/dev/null 2>&1 || true
+    info "réseau $RESEAU à recréer (l'agent devient ou cesse d'être interrogé) : le bac à sable redémarre"
+    docker network disconnect -f "$RESEAU" sage-porte >/dev/null 2>&1 || true
     compose --profile controle down --remove-orphans >/dev/null 2>&1 || true
     docker network rm "$RESEAU" >/dev/null 2>&1 || true
   fi
@@ -64,7 +64,7 @@ fi
 if [ "$RESTART_POLICY" = "no" ]; then
   info "rien à faire tourner en permanence (RESTART_POLICY=no) : pas de service permanent."
 else
-  verifier_capacite lancement "$(en_mo "$MEM_LIMIT")" "has-${APP_NOM}-"   # ce qui tourne déjà + l'agent (sans son ancien conteneur)
+  verifier_capacite lancement "$(en_mo "$MEM_LIMIT")" "sage-${APP_NOM}-" "le démarrage de $APP_NOM"   # ce qui tourne déjà + l'agent (sans son ancien conteneur)
   REPERE="$(mktemp)"
   # --force-recreate : le profil nono, les variables, les secrets et les fichiers de configuration sont des fichiers
   # montés. Quand la fiche change, leur contenu change mais pas la définition du conteneur : sans recréation,
@@ -77,7 +77,7 @@ else
   else
     SORTIE="$(mktemp)"; compose logs --tail 40 cage 2>&1 | traduire_nono | tee "$SORTIE"
     diagnostic_echec "$SORTIE" "$REPERE"; rm -f "$SORTIE" "$REPERE"
-    erreur "le service ne tourne pas (état : ${ETAT:-inconnu})"
+    erreur "$APP_NOM ne tourne pas (état : ${ETAT:-inconnu}) : la cause probable est juste au-dessus" "appliquer la correction indiquée, ou lire la suite : sudo sage journaux $APP_NOM"
   fi
   rm -f "$REPERE"
 fi

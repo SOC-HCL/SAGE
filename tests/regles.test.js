@@ -13,7 +13,7 @@ t("commande", () => {
   assert.equal(n(P.verifierCommande("/init")), V.DEMANDE);
   assert.equal(n(P.verifierCommande("/opt/hermes/docker/entrypoint-dispatch.sh")), V.DEMANDE);
   assert.equal(n(P.verifierCommande("opencode run a; rm -rf /")), V.ERREUR);
-  assert.equal(n(P.verifierCommande("echo agent-test : cage de demonstration, rien a faire tourner")), V.PERMIS);
+  assert.equal(n(P.verifierCommande("echo agent-test : bac a sable de demonstration, rien a faire tourner")), V.PERMIS);
 });
 t("variables", () => {
   const vv = (nom, valeur) => n(P.verifierVariable({ nom, valeur }, kit));

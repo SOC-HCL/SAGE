@@ -12,7 +12,7 @@ par nono). Étape 2a (27/11) : les « actions » du flux (MÉTHODE /chemin) limi
 Étape 2b (01/12) : plusieurs flux HTTPS avec clé d'API (le 1er est le flux principal, en général le LLM),
 chacun avec sa clé cachée, son relais <NOM>_BASE_URL et ses actions.
 Point 2 (02/12) : un flux ENTRANT au plus (« entrant: <port> ») : l'agent écoute sur ce port et n'est joint que
-par la porte d'entrée de HAS (une par VM), avec une clé d'accès, pour les actions déclarées. Agent permanent.
+par la porte d'entrée de SAGE (une par VM), avec une clé d'accès, pour les actions déclarées. Agent permanent.
 Vrais agents (04/12, test opencode) : « variables » (réglages non secrets, donnés à l'agent seul par nono),
 « secrets » (mots de passe propres à l'agent : nom seul, valeur créée sur la VM, éventuellement ajoutée par la
 porte d'entrée), « fichiers » (configuration posée en lecture seule), « travail » (dossier courant, sous
@@ -34,8 +34,8 @@ CHAMPS_AGENT = {"agent", "version", "image", "commande", "permanent", "ressource
 
 # « lecture » : dossiers ou fichiers que l'agent doit pouvoir LIRE en plus de /app et des chemins système
 # de nono (jamais en écriture). Refusés : la racine et tout ce qui ouvre sur un secret ou sur le système.
-LECTURE_INTERDITE = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/ssh", "/etc/has", "/etc/nono",
-                     "/root", "/home", "/proc", "/sys", "/dev", "/run", "/var/run", "/var/lib/has",
+LECTURE_INTERDITE = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/ssh", "/etc/sage", "/etc/nono",
+                     "/root", "/home", "/proc", "/sys", "/dev", "/run", "/var/run", "/var/lib/sage",
                      "/var/lib/docker", "/var/log", "/audit", "/boot")
 LECTURE_TROP_LARGE = ("/", "/etc", "/usr", "/var", "/opt", "/srv", "/tmp", "/app")
 
@@ -55,7 +55,7 @@ def verdict_lecture(chemin):
 CHAMPS_RESSOURCES = {"memoire", "cpu", "processus", "tmp"}
 CHAMPS_FLUX = {"nom", "vers", "authentification", "variable", "actions", "entrant"}
 METHODES = ("GET", "POST", "PUT", "PATCH", "DELETE")
-UID_CAGE = "10001"   # identique pour toutes les cages (voir le Guide)
+UID_CAGE = "10001"   # identique pour tous les bacs à sable (voir le Guide)
 FLUX_MAX = 8         # au-delà, découper l'agent : une fiche lisible reste le but
 
 
@@ -63,19 +63,19 @@ PROCESSUS_MAX = 399   # l'agent infiltré (X06) lance 400 tâches : au-delà, il
 PROCESSUS_CONSEILLE = 256
 
 # --- Variables d'environnement (« variables ») : données à l'agent SEUL par nono (environment.set_vars),
-# jamais à nono lui-même. Refusées : ce qui règle la cage, ce qui ressemble à un secret, ce qui ouvre Docker.
+# jamais à nono lui-même. Refusées : ce qui règle le bac à sable, ce qui ressemble à un secret, ce qui ouvre Docker.
 VAR_RESERVEES = {"PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy",
                  "no_proxy", "all_proxy", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "SSL_CERT_FILE",
                  "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "DOCKER_HOST",
                  "DOCKER_CONFIG", "DOCKER_CERT_PATH", "HOSTNAME"}
-# Réglages connus qui sortent un agent de la cage (docs lues le 04/12/2026) → valeur seule permise, ou None
+# Réglages connus qui sortent un agent du bac à sable (docs lues le 04/12/2026) → valeur seule permise, ou None
 VAR_DANGEREUSES = {
-    "OPENCLAW_SANDBOX": ("0", "OpenClaw lancerait ses outils dans des conteneurs Docker : la cage HAS est déjà le bac à sable"),
+    "OPENCLAW_SANDBOX": ("0", "OpenClaw lancerait ses outils dans des conteneurs Docker : SAGE l'isole déjà"),
     "OPENCLAW_DOCKER_SOCKET": (None, "accès au socket Docker"),
     "HERMES_ALLOW_ROOT_GATEWAY": (None, "Hermes en root"),
     "HERMES_DOCKER_EXEC_AS_ROOT": (None, "Hermes en root"),
-    "RUNTIME": ("process", "OpenHands : seul RUNTIME=process (exécution dans la cage) est possible"),
-    "SANDBOX_TYPE": ("local", "OpenHands : seul SANDBOX_TYPE=local (exécution dans la cage) est possible"),
+    "RUNTIME": ("process", "OpenHands : seul RUNTIME=process (exécution dans le bac à sable) est possible"),
+    "SANDBOX_TYPE": ("local", "OpenHands : seul SANDBOX_TYPE=local (exécution dans le bac à sable) est possible"),
 }
 NOM_SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|COOKIE|PRIVATE)", re.I)
 VALEUR_SECRETE = [re.compile(x, re.I if i == 5 or i == 7 else 0) for i, x in enumerate([
@@ -90,7 +90,7 @@ def ressemble_secret(texte):
 
 
 def noms_du_kit(flux):
-    """Noms remplis par HAS à partir des flux : variable de chaque clé et <NOM>_BASE_URL."""
+    """Noms remplis par SAGE à partir des flux : variable de chaque clé et <NOM>_BASE_URL."""
     s = set()
     for f in flux if isinstance(flux, list) else []:
         if isinstance(f, dict) and "entrant" not in f:
@@ -106,9 +106,9 @@ def verdict_variable(nom, valeur, du_kit):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", nom):
         return "nom : lettres, chiffres et _ (ex. XDG_CONFIG_HOME)"
     if nom in VAR_RESERVEES or nom.startswith("NONO_"):
-        return "réglage de la cage (relais réseau, chemins, isolement) : refusé"
+        return "réglage du bac à sable (relais réseau, chemins, isolement) : refusé"
     if nom in du_kit:
-        return "déjà remplie par HAS à partir des flux"
+        return "déjà remplie par SAGE à partir des flux"
     v = "" if valeur is None else str(valeur)
     if isinstance(valeur, (dict, list)):
         return "une valeur simple (texte, nombre) ; pour un texte structuré : fichier de configuration"
@@ -167,13 +167,13 @@ def verdict_fichier(chemin, contenu):
 
 
 # --- Ce que fait l'agent (« comportements ») : déclaration du fournisseur, pour la revue SOC. Interdits : ce
-# que la cage bloquerait de toute façon et qui doit être désactivé dans la configuration de l'agent.
+# que le bac à sable bloquerait de toute façon et qui doit être désactivé dans la configuration de l'agent.
 COMPORTEMENTS = ("shell", "interface", "messagerie", "navigateur", "installe", "maj", "telemetrie", "conteneurs", "root")
 COMPORTEMENTS_INTERDITS = {
     "installe": "tout doit être dans l'image : désactiver les installations à la volée",
     "maj": "désactiver les mises à jour automatiques (une mise à jour = une nouvelle image livrée)",
     "telemetrie": "désactiver la télémétrie dans la configuration de l'agent",
-    "conteneurs": "la cage HAS est le bac à sable : choisir l'exécution locale de l'agent",
+    "conteneurs": "SAGE isole déjà l'agent : choisir l'exécution locale de l'agent",
     "navigateur": "navigateur sans écran : pas encore pris en charge",
 }
 
@@ -381,14 +381,14 @@ def verifier_agent_reel(data):
                 if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", n):
                     err.append(f"secrets : « {n} » — nom de variable en MAJUSCULES (ex. OPENCODE_PASSWORD)")
                 elif n in VAR_RESERVEES or n.startswith("NONO_"):
-                    err.append(f"secrets : {n} — réglage de la cage, refusé")
+                    err.append(f"secrets : {n} — réglage du bac à sable, refusé")
                 elif n in du_kit:
-                    err.append(f"secrets : {n} — déjà remplie par HAS à partir des flux")
+                    err.append(f"secrets : {n} — déjà remplie par SAGE à partir des flux")
                 elif n in noms_var or n in vus:
                     err.append(f"secrets : {n} — déjà déclarée")
                 vus.add(n)
                 if str(s.get("origine", "generee")).strip() not in ("generee", "saisie"):
-                    err.append(f"secrets : {n} — origine « generee » (créée par HAS) ou « saisie » (par le SOC)")
+                    err.append(f"secrets : {n} — origine « generee » (créée par SAGE) ou « saisie » (par le SOC)")
                 porte = str(s.get("porte", "aucune")).strip()
                 if porte not in ("aucune", "bearer", "basic"):
                     err.append(f"secrets : {n} — porte « aucune », « bearer » ou « basic »")
@@ -462,7 +462,7 @@ def verifier_entrant(f, ou, vus, i):
     err = []
     for c in ("vers", "variable"):
         if c in f:
-            err.append(f"{ou}« {c} » n'a pas de sens pour un flux entrant (on n'y joint l'agent que par la porte d'entrée de HAS)")
+            err.append(f"{ou}« {c} » n'a pas de sens pour un flux entrant (on n'y joint l'agent que par la porte d'entrée de SAGE)")
     n = str(f.get("nom") or "").strip()
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", n):
         err.append(f"{ou}nom « {n} » : minuscules, chiffres, _ (ex. utilisateurs)")
@@ -495,10 +495,10 @@ def env(data, reseau):
     nom = str(data["agent"]).strip()
     restart = "unless-stopped" if str(data.get("permanent", "non")).strip().lower() == "oui" else "no"
     lignes = [
-        f"# GÉNÉRÉ par « has generer {nom} » depuis {nom}.yaml — NE PAS MODIFIER À LA MAIN",
-        f"# (modifier la fiche {nom}.yaml, puis relancer : sudo has generer {nom})",
+        f"# GÉNÉRÉ par « sage generer {nom} » depuis {nom}.yaml — NE PAS MODIFIER À LA MAIN",
+        f"# (modifier la fiche {nom}.yaml, puis relancer : sudo sage generer {nom})",
         f'APP_NOM="{nom}"',
-        f'APP_IMAGE="has/{nom}:{str(data["version"]).strip()}"',
+        f'APP_IMAGE="sage/{nom}:{str(data["version"]).strip()}"',
         f'APP_IMAGE_BASE="{str(data["image"]).strip()}"',
         f'APP_COMMANDE="{str(data["commande"]).strip()}"',
         f'APP_UID="{UID_CAGE}"',

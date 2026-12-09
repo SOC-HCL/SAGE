@@ -1,5 +1,5 @@
-# Fiche de l'agent agent-sans-shell — produite par la page « Fiche d'agent » de HAS
-# À déposer dans /etc/has/apps/agent-sans-shell.yaml, puis : sudo has generer agent-sans-shell
+# Fiche de l'agent agent-sans-shell — produite par la page « Fiche d'agent » de SAGE
+# À déposer dans /etc/sage/apps/agent-sans-shell.yaml, puis : sudo sage generer agent-sans-shell
 # livraison: fichier  fichier: agent-sans-shell-1.0.tar  empreinte: 
 
 agent: agent-sans-shell
@@ -9,7 +9,7 @@ commande: "/usr/bin/python3 /app/agent.py"
 permanent: non
 
 ressources:
-  memoire: "2g"
+  memoire: "1g"
   cpu: "2"
   processus: "256"
   tmp: "256m"

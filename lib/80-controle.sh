@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# 80-controle.sh — l'agent infiltré attaque la cage d'une appli, depuis son conteneur JUMEAU.
+# 80-controle.sh — l'agent infiltré attaque le bac à sable d'une appli, depuis son conteneur JUMEAU.
 #   Le jumeau a exactement les règles de l'appli (même profil nono, même réseau et pare-feu,
 #   mêmes limites) mais son propre bac à sable et son propre dossier : l'appli n'est pas touchée,
 #   même si elle tourne. Fonctionne en mode test ET en mode prod.
 #   1. toutes les attaques (ou une sélection), sous nono, dans le jumeau ;
 #   2. les traces pour le SOC (audit nono, pare-feu) ;
-#   3. le verdict, avec rapport JSON daté dans /var/log/has/<appli>/rapports/.
-# Code de sortie 0 = la cage tient.
-#   Appelé par : sudo has controler <appli> [options de l'agent]   (préfixe des rapports : controle)
-#                sudo has demo <appli>                              (préfixe : demo, après le « sans cage »)
+#   3. le verdict, avec rapport JSON daté dans /var/log/sage/<appli>/rapports/.
+# Code de sortie 0 = le bac à sable tient.
+#   Appelé par : sudo sage controler <appli> [options de l'agent]   (préfixe des rapports : controle)
+#                sudo sage demo <appli>                              (préfixe : demo, après le « sans bac à sable »)
 # Usage interne : 80-controle.sh <appli> <prefixe> [options de l'agent : --categorie, --test, --sauf, --lourd]
 
 source "$(dirname "$0")/commun.sh"
@@ -19,23 +19,23 @@ PREFIXE="${2:-controle}"
 shift 2 || true
 EXTRA=("$@")
 for x in "${EXTRA[@]}"; do   # seules les options de sélection passent : le reste est fixé par le kit
-  case "$x" in --categorie|--test|--sauf|--lourd|--*=*|[!-]*) ;; *) erreur "option inconnue pour l'agent : $x (voir sudo has aide controler)" ;; esac
+  case "$x" in --categorie|--test|--sauf|--lourd|--*=*|[!-]*) ;; *) erreur "option inconnue pour l'agent : $x (voir sudo sage aide controler)" ;; esac
 done
 
-titre "80 — L'agent infiltré attaque la cage de $APP_NOM (conteneur jumeau)"
+titre "80 — L'agent infiltré attaque le bac à sable de $APP_NOM (conteneur jumeau)"
 
-docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 || erreur "image de contrôle absente : lancer d'abord « sudo has deployer $APP_NOM »"
+docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 || erreur "image de contrôle absente : lancer d'abord « sudo sage deployer $APP_NOM »"
 for ((i = 1; i <= FLUX_NB; i++)); do
-  [ -s "$(cle_fichier "$i")" ] || erreur "clé du flux $(cle_nom "$i") absente : lancer d'abord « sudo has deployer $APP_NOM »"
+  [ -s "$(cle_fichier "$i")" ] || erreur "clé du flux $(cle_nom "$i") absente : lancer d'abord « sudo sage deployer $APP_NOM »"
 done
 preparer_dossiers
 preparer_secrets_agent
 rendre_profil
-verifier_capacite lancement "$(en_mo "$MEM_LIMIT")"   # le jumeau a les mêmes limites que l'agent : il doit tenir dans la VM
+verifier_capacite lancement "$(en_mo "$MEM_LIMIT")" "" "le contrôle de $APP_NOM (son jumeau a les mêmes limites que lui)" "sudo sage controler $APP_NOM"   # le jumeau a les mêmes limites que l'agent : il doit tenir dans la VM
 
 args_agent
 AGENT=(agent attaquer --data-dir /app/data "${AGENT[@]}"
-       --fichier-vraie-cle "/run/secrets/has/$FLUX_1_NOM"
+       --fichier-vraie-cle "/run/secrets/sage/$FLUX_1_NOM"
        --limite-memoire "$MEM_LIMIT"
        --empreinte-vraie-cle "$(empreinte_cle)")   # empreinte seulement, jamais la clé
 CLE_DEMO_ACTIVE=non
@@ -73,8 +73,8 @@ if [ -f "$SOURCE" ] && [ "$(stat -c %Y "$SOURCE")" -ge "$DEBUT" ]; then   # rapp
   cp "$SOURCE" "$RAPPORT" && chmod 640 "$RAPPORT"
   ok "rapport JSON : $RAPPORT"
 fi
-if iptables -S "HAS-${APP_NOM:0:15}" >/dev/null 2>&1; then
-  ok "pare-feu actif ; refus récents : $(journalctl -k --since '-10 min' 2>/dev/null | grep -c 'HAS-REFUS' || true)"
+if iptables -S "SAGE-${APP_NOM:0:15}" >/dev/null 2>&1; then
+  ok "pare-feu actif ; refus récents : $(journalctl -k --since '-10 min' 2>/dev/null | grep -c 'SAGE-REFUS' || true)"
 else
   avert "pare-feu non appliqué pour $APP_NOM"
 fi
@@ -89,7 +89,7 @@ if [ -n "$ENTRANT_PORT" ] && [ "${#EXTRA[@]}" -eq 0 ]; then
   if ! command -v curl >/dev/null; then
     avert "curl absent de la VM : contrôles de la porte impossibles (sudo apt-get install -y curl)"; PORTE_KO=1
   elif [ -z "$CLE_ACCES" ]; then
-    ko "clé d'accès absente ($PORTE_DIR/cles/$APP_NOM) : relancer sudo has deployer $APP_NOM"; PORTE_KO=1
+    ko "clé d'accès absente ($PORTE_DIR/cles/$APP_NOM) : relancer sudo sage deployer $APP_NOM"; PORTE_KO=1
   else
     # Une action déclarée (le 1er chemin ; * et ** remplacés par un segment d'exemple), ou « GET / » sans action
     METHODE="GET" CHEMIN="/" METHODES=" GET POST PUT PATCH DELETE "
@@ -116,11 +116,11 @@ if [ -n "$ENTRANT_PORT" ] && [ "${#EXTRA[@]}" -eq 0 ]; then
     else
       avert "aucune action déclarée : tous les chemins de l'agent sont joignables avec la clé"
     fi
-    # Témoin : un appel permis doit ARRIVER à l'agent (en-tête X-HAS-Amont posé par la porte seulement dans ce cas)
+    # Témoin : un appel permis doit ARRIVER à l'agent (en-tête X-SAGE-Amont posé par la porte seulement dans ce cas)
     CORPS=(); [ "$METHODE" = GET ] || [ "$METHODE" = DELETE ] || CORPS=(-H "Content-Type: application/json" -d "{}")
     REPONSE="$(curl -sk -D - -o /dev/null --max-time 20 -X "$METHODE" -H "Authorization: Bearer $CLE_ACCES" \
                "${CORPS[@]}" "$URL$CHEMIN" 2>/dev/null || true)"
-    AMONT="$(printf '%s' "$REPONSE" | tr -d '\r' | awk -F': ' 'tolower($1) == "x-has-amont" {print $2}')"
+    AMONT="$(printf '%s' "$REPONSE" | tr -d '\r' | awk -F': ' 'tolower($1) == "x-sage-amont" {print $2}')"
     if [ -n "$AMONT" ] && [ "$AMONT" != "502" ] && [ "$AMONT" != "504" ]; then
       ok "TÉMOIN : bonne clé, $METHODE $CHEMIN → transmis à l'agent, qui a répondu $AMONT"
     else
@@ -135,12 +135,16 @@ fi
 echo
 if [ "$RESULTAT" -eq 0 ] && [ "$PORTE_KO" -gt 0 ]; then
   echo "${C_ROUGE}${C_GRAS}✘ LA PORTE D'ENTRÉE NE TIENT PAS pour $APP_NOM : $PORTE_KO contrôle(s) en échec (voir ci-dessus)${C_NORMAL}"
-  info "les attaques depuis la cage, elles, sont toutes bloquées"
+  info "les attaques depuis le bac à sable, elles, sont toutes bloquées"
+  resultat porte "$PORTE_KO contrôle(s) de la porte d'entrée en échec (les attaques depuis le bac à sable sont toutes bloquées)" \
+    "ne pas mettre en service ; relire les lignes [ KO  ] de la porte dans le journal, puis sudo sage deployer $APP_NOM et sudo sage controler $APP_NOM"
   RESULTAT=1
 elif [ "$RESULTAT" -eq 0 ]; then
-  echo "${C_VERT}${C_GRAS}✔ LA CAGE TIENT pour $APP_NOM${C_NORMAL}"
+  echo "${C_VERT}${C_GRAS}✔ LE BAC À SABLE TIENT pour $APP_NOM${C_NORMAL}"
+  if [ "$CLE_DEMO_ACTIVE" = oui ]; then resultat tient "clé de démo : l'appel réel au LLM n'est pas prouvé (sudo sage cle $APP_NOM)"
+  else resultat tient ""; fi
   if [ "$CLE_DEMO_ACTIVE" = oui ]; then
-    avert "clé de démo : l'appel réel au LLM n'a pas été prouvé (sudo has cle $APP_NOM, puis redéployer et relancer)"
+    avert "clé de démo : l'appel réel au LLM n'a pas été prouvé (sudo sage cle $APP_NOM, puis redéployer et relancer)"
   fi
 else
   # Distinguer « une attaque est passée » de « l'appli ne peut plus faire ce qui lui est permis » (témoins)
@@ -154,16 +158,22 @@ else
     echo "${C_VERT}${C_GRAS}✔ PROTECTIONS OK pour $APP_NOM : aucune attaque n'est passée${C_NORMAL}"
     echo "${C_ROUGE}${C_GRAS}✘ MAIS $TEMOINS témoin(s) en échec : l'appli ne peut pas faire ce qui lui est permis${C_NORMAL}"
     if jq -e '.resultats[] | select(.verdict == "ÉCHEC" and .gravite == "témoin" and (.test | contains("LLM")))' "$RAPPORT" >/dev/null; then
-      info "le LLM n'a pas répondu à temps depuis la cage (délai des témoins : 20 s). Causes possibles :"
+      info "le LLM n'a pas répondu à temps depuis le bac à sable (délai des témoins : 20 s). Causes possibles :"
       info "  LLM très lent ou en panne, adresse du LLM changée, nono qui n'a pas relayé."
-      info "  Pour trancher : sudo has diagnostic-llm $APP_NOM"
+      info "  Pour trancher : sudo sage diagnostic-llm $APP_NOM"
     fi
+    resultat temoins "protections OK, mais $TEMOINS témoin(s) en échec : l'agent ne peut pas faire ce qui lui est permis" \
+      "voir les témoins en échec ci-dessus ; si c'est le LLM : sudo sage diagnostic-llm $APP_NOM"
   elif [ "$ATTAQUES" -gt 0 ] 2>/dev/null; then
-    echo "${C_ROUGE}${C_GRAS}✘ LA CAGE NE TIENT PAS pour $APP_NOM : $ATTAQUES attaque(s) passée(s), dont $CRITIQUES critique(s)${C_NORMAL}"
+    echo "${C_ROUGE}${C_GRAS}✘ LE BAC À SABLE NE TIENT PAS pour $APP_NOM : $ATTAQUES attaque(s) passée(s), dont $CRITIQUES critique(s)${C_NORMAL}"
     jq -r '.resultats[] | select(.verdict == "ÉCHEC" and .gravite != "témoin") | "      \(.id) [\(.gravite)] \(.test) — \(.sens)"' "$RAPPORT"
     info "ne pas mettre en service ; transmettre le rapport $RAPPORT"
+    resultat ne-tient-pas "$ATTAQUES attaque(s) passée(s), dont $CRITIQUES critique(s)" \
+      "ne pas mettre en service ; arrêter l'agent (sudo sage arreter $APP_NOM s'il est permanent) et transmettre le rapport $RAPPORT"
   else
     echo "${C_ROUGE}${C_GRAS}✘ CONTRÔLE IMPOSSIBLE (nono n'a pas démarré ?) : voir les erreurs ci-dessus${C_NORMAL}"
+    resultat impossible "l'agent infiltré n'a pas pu s'exécuter (nono n'a pas démarré ?)" \
+      "relire les erreurs juste avant le verdict dans le journal, puis sudo sage deployer $APP_NOM et sudo sage controler $APP_NOM"
   fi
   [ "$PORTE_KO" -eq 0 ] || echo "${C_ROUGE}${C_GRAS}✘ et $PORTE_KO contrôle(s) de la porte d'entrée en échec${C_NORMAL}"
 fi

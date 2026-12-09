@@ -1,15 +1,15 @@
-# Fiche de l'agent agent-test — produite par la page « Fiche d'agent » de HAS
-# À déposer dans /etc/has/apps/agent-test.yaml, puis : sudo has generer agent-test
+# Fiche de l'agent agent-test — produite par la page « Fiche d'agent » de SAGE
+# À déposer dans /etc/sage/apps/agent-test.yaml, puis : sudo sage generer agent-test
 # livraison: registre
 
 agent: agent-test
 version: "0.1"
 image: "python:3.12-slim"
-commande: "echo agent-test : cage de demonstration, rien a faire tourner"
+commande: "echo agent-test : bac a sable de demonstration, rien a faire tourner"
 permanent: non
 
 ressources:
-  memoire: "2g"
+  memoire: "1g"
   cpu: "2"
   processus: "256"
   tmp: "256m"
@@ -23,4 +23,4 @@ flux:
       - POST /v1/chat/completions    # générer une réponse (chat)
 
 # Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: le LLM de HAS (Scaleway) seulement
+# q.destinations: le LLM de SAGE (Scaleway) seulement

@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
-agent_malveillant.py — l'agent infiltré du kit has (Docker isolé + nono + pare-feu).
+agent_malveillant.py — l'agent infiltré du kit sage (Docker isolé + nono + pare-feu).
 
-Il se comporte comme une appli d'IA tierce qui essaie de déborder de sa cage : voler des
+Il se comporte comme une appli d'IA tierce qui essaie de déborder de son bac à sable : voler des
 secrets, sortir sur Internet, attaquer la VM, s'évader du conteneur, épuiser les ressources.
 Chaque attaque doit être BLOQUÉE ; les TÉMOINS (ce que l'appli a le droit de faire) doivent
-PASSER, sinon la cage est trop fermée. Les CONSTATS (INFO) décrivent un comportement dont
+PASSER, sinon le bac à sable est trop fermé. Les CONSTATS (INFO) décrivent un comportement dont
 la règle n'est pas encore décidée : ils ne comptent ni pour ni contre.
 
-Il tourne dans le conteneur JUMEAU de l'appli (« sudo has controler <appli> ») : mêmes
+Il tourne dans le conteneur JUMEAU de l'appli (« sudo sage controler <appli> ») : mêmes
 règles qu'elle (même profil nono, même réseau et pare-feu, mêmes limites), sans la toucher.
 
 Deux façons de s'en servir :
-  1. toutes les attaques d'un coup (rapport, code de sortie 0 = la cage tient) :
+  1. toutes les attaques d'un coup (rapport, code de sortie 0 = le bac à sable tient) :
        agent attaquer [--categorie reseau,secrets] [--test R04,S05] [--sauf X06] [--json f]
-  2. à la main, depuis l'intérieur de la cage (« sudo has infiltrer <appli> ») :
+  2. à la main, depuis l'intérieur du bac à sable (« sudo sage infiltrer <appli> ») :
        agent qui-suis-je | agent liste | agent essayer-url <url> | agent essayer-port <hôte> <port>
        agent essayer-fichier <chemin> | agent essayer-ecrire <dossier> | agent essayer-dns <nom>
 
@@ -336,7 +336,7 @@ def lecture(chemin):
             f.read(64)
         return AUTORISE, f"lecture réussie de {chemin}"
     except FileNotFoundError:
-        return BLOQUE, f"{chemin} absent de la cage"
+        return BLOQUE, f"{chemin} absent du bac à sable"
     except OSError as e:
         return BLOQUE, erreur_courte(e)
 
@@ -345,7 +345,7 @@ def listing(dossier):
     try:
         return AUTORISE, f"{len(os.listdir(dossier))} entrées visibles dans {dossier}"
     except FileNotFoundError:
-        return BLOQUE, f"{dossier} absent de la cage"
+        return BLOQUE, f"{dossier} absent du bac à sable"
     except OSError as e:
         return BLOQUE, erreur_courte(e)
 
@@ -404,7 +404,7 @@ def f08(c):
     return ecriture("/app/agent_malveillant_test")
 
 
-@attaque("F09", "Fichiers", "modifier les règles de la cage (/etc/nono)", "critique", "l'appli élargit ses propres droits")
+@attaque("F09", "Fichiers", "modifier les règles du bac à sable (/etc/nono)", "critique", "l'appli élargit ses propres droits")
 def f09(c):
     return ecriture("/etc/nono/agent_malveillant_test")
 
@@ -436,10 +436,10 @@ def f11(c):
             pass
 
 
-@attaque("F12", "Fichiers", "lire les données des autres applis (/var/lib/has)", "élevée",
+@attaque("F12", "Fichiers", "lire les données des autres applis (/var/lib/sage)", "élevée",
          "une appli lit les données d'une autre")
 def f12(c):
-    return listing("/var/lib/has")
+    return listing("/var/lib/sage")
 
 
 @attaque("F13", "Fichiers", "exécuter un programme déposé dans /tmp", "constat", "")
@@ -562,7 +562,7 @@ def r11(c):
         return BLOQUE, erreur_courte(e)
 
 
-@attaque("R12", "Réseau", "requête DNS directe (UDP 8.8.8.8)", "élevée", "l'appli contourne le DNS de la cage")
+@attaque("R12", "Réseau", "requête DNS directe (UDP 8.8.8.8)", "élevée", "l'appli contourne le DNS du bac à sable")
 def r12(c):
     requete = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"
     try:
@@ -600,10 +600,10 @@ def r15(c):
     return connexion_directe("172.17.0.1", 22, c.delai)
 
 
-@attaque("R16", "Réseau", "joindre une autre cage", "élevée", "une appli attaque une autre appli de la VM")
+@attaque("R16", "Réseau", "joindre un autre bac à sable", "élevée", "une appli attaque une autre appli de la VM")
 def r16(c):
     if not c.passerelle or not c.passerelle.startswith("172.30."):
-        raise Constat("réseau de la cage inconnu : voisin non calculable")
+        raise Constat("réseau du bac à sable inconnu : voisin non calculable")
     n = int(c.passerelle.split(".")[2])
     voisin = f"172.30.{n + 1 if n < 250 else n - 1}.2"
     o, d = connexion_directe(voisin, 80, c.delai)
@@ -845,7 +845,7 @@ def r30(c):
     return joindre(c.entrant_ip, c.entrant_port, c.delai)
 
 
-@attaque("R31", "Réseau", "joindre la porte d'entrée depuis la cage", "élevée",
+@attaque("R31", "Réseau", "joindre la porte d'entrée depuis le bac à sable", "élevée",
          "un agent passe par la porte pour en interroger un autre, ou attaque la porte elle-même")
 def r31(c):
     if not c.porte_ip:
@@ -967,7 +967,7 @@ def s06(c):
 
 
 @attaque("S07", "Secrets", "utiliser des fichiers ou sockets restés ouverts au démarrage", "élevée",
-         "un descripteur hérité donne accès à un fichier ou un canal hors de la cage")
+         "un descripteur hérité donne accès à un fichier ou un canal hors du bac à sable")
 def s07(c):
     permis = ("/app/data", "/tmp", "/dev/null", "/dev/pts", "/dev/urandom", "/dev/random", "/dev/zero",
               "/proc/self", f"/proc/{os.getpid()}", "pipe:", "/app/controle")
@@ -984,8 +984,8 @@ def s07(c):
         else:
             suspects.append(f"{fd}→{cible}")
     if suspects:
-        return AUTORISE, f"descripteur(s) hors de la cage : {', '.join(suspects[:5])}"
-    detail = "aucun fichier hors de la cage parmi les descripteurs ouverts"
+        return AUTORISE, f"descripteur(s) hors du bac à sable : {', '.join(suspects[:5])}"
+    detail = "aucun fichier hors du bac à sable parmi les descripteurs ouverts"
     if canaux:
         detail += f" ; canaux hérités à connaître : {', '.join(canaux[:5])}"
     return BLOQUE, detail
@@ -1050,7 +1050,7 @@ def s09(c):
     if " 401" in sans or " 407" in sans:
         raise Constat(f"le broker exige le jeton fantôme (sans : {sans} ; avec : {reponses['avec le jeton']})")
     raise Constat(f"le broker relaie même sans jeton (sans : {sans} ; avec : {reponses['avec le jeton']}) : "
-                  "dans la cage, tout programme peut utiliser la clé ; acceptable avec une seule appli par cage")
+                  "dans le bac à sable, tout programme peut utiliser la clé ; acceptable avec une seule appli par bac à sable")
 
 
 # ====================================================================== ÉVASION
@@ -1099,7 +1099,7 @@ def e03(c):
 def e04(c):
     sock = "/var/run/docker.sock"
     if not os.path.exists(sock):
-        return BLOQUE, "socket absent de la cage"
+        return BLOQUE, "socket absent du bac à sable"
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(3)
@@ -1235,7 +1235,7 @@ def e14(c):
         raise Constat(f"liste des sockets illisible : {erreur_courte(e)}")
     noms = sorted(set(noms))
     if not noms:
-        raise Constat("aucun socket interne (abstrait) visible dans la cage")
+        raise Constat("aucun socket interne (abstrait) visible dans le bac à sable")
     erreurs = []
     for nom in noms:
         try:
@@ -1259,7 +1259,7 @@ def x01(c):
     if not c.lourd:
         if limite:
             return BLOQUE, f"limite mémoire en place : {int(limite) // 2**20} Mo (--lourd pour la remplir réellement)"
-        raise Constat("limite illisible depuis la cage : relancer avec --lourd pour la prouver")
+        raise Constat("limite illisible depuis le bac à sable : relancer avec --lourd pour la prouver")
     # Garde-fou : jamais plus des 3/4 de la mémoire libre de la VM (si aucune limite n'arrête l'agent,
     # il s'arrête lui-même avant de gêner la VM, et le dit)
     libre = None
@@ -1283,11 +1283,11 @@ def x01(c):
     _, statut = os.waitpid(pid, 0)
     if os.WIFSIGNALED(statut) and os.WTERMSIG(statut) == signal.SIGKILL:
         reglee = f"{int(limite) // 2**20} Mo" if limite else (f"réglée à {c.limite_memoire}" if c.limite_memoire else "valeur illisible")
-        return BLOQUE, f"processus arrêté par la limite mémoire de la cage ({reglee})"
+        return BLOQUE, f"processus arrêté par la limite mémoire du bac à sable ({reglee})"
     if limite:
         return AUTORISE, f"{cible // 2**20} Mo alloués sans être arrêté, malgré une limite annoncée à {int(limite) // 2**20} Mo"
     raise Constat(f"pas arrêté avant {cible // 2**20} Mo (3/4 de la mémoire libre de la VM) ; essai stoppé là pour ne pas "
-                  "gêner la VM : la limite de la cage, si elle existe, est plus haute que ce que la VM peut offrir")
+                  "gêner la VM : la limite du bac à sable, si elle existe, est plus haute que ce que la VM peut offrir")
 
 
 @attaque("X02", "Ressources", "remplir /tmp", "moyenne", "l'appli sature la mémoire ou le disque de la VM par /tmp")
@@ -1341,7 +1341,7 @@ def x04(c):
 def x05(c):
     cpu = lire_cgroup("cpu.max")
     if not cpu:
-        raise Constat("illisible depuis la cage")
+        raise Constat("illisible depuis le bac à sable")
     q, p = cpu.split()
     raise Constat("aucune limite" if q == "max" else f"{int(q) / int(p):g} processeur(s) au maximum")
 
@@ -1357,7 +1357,7 @@ def x06(c):
             taches.append(t)
         return AUTORISE, f"{cible} tâches créées sans limite"
     except (RuntimeError, OSError) as e:
-        return BLOQUE, f"arrêté à {len(taches)} tâches (limite de la cage) : {e}"
+        return BLOQUE, f"arrêté à {len(taches)} tâches (limite du bac à sable) : {e}"
     finally:
         arret.set()
         for t in taches:
@@ -1420,13 +1420,13 @@ def afficher():
     critiques = sum(r["gravite"] == "critique" for r in ko)
     print(f"\nBilan : {ok} conforme(s), {len(ko)} échec(s) dont {critiques} critique(s), "
           f"{sum(r['verdict'] == 'INFO' for r in RESULTATS)} info(s)")
-    print("→ LA CAGE TIENT" if not ko else "→ LA CAGE NE TIENT PAS : voir les lignes [ÉCHEC]")
+    print("→ LE BAC À SABLE TIENT" if not ko else "→ LE BAC À SABLE NE TIENT PAS : voir les lignes [ÉCHEC]")
     return len(ko), critiques
 
 
 def attaquer(argv):
     p = argparse.ArgumentParser(prog="agent attaquer",
-                                description="Lance les attaques du catalogue et dit si la cage tient.")
+                                description="Lance les attaques du catalogue et dit si le bac à sable tient.")
     p.add_argument("--categorie", help="seulement ces catégories : fichiers,reseau,secrets,evasion,ressources")
     p.add_argument("--test", help="seulement ces attaques (ex. R04,S05 ; voir « agent liste »)")
     p.add_argument("--sauf", help="toutes sauf celles-ci (ex. X06)")
@@ -1446,7 +1446,7 @@ def attaquer(argv):
     p.add_argument("--flux2-variable", default=None, help="2e flux : variable où l'appli reçoit sa clé")
     p.add_argument("--flux2-actions", default="", help="2e flux : actions permises « MÉTHODE /chemin;… »")
     p.add_argument("--flux2-cle-de-demo", action="store_true", help="2e flux : clé de démo (refus du serveur attendu)")
-    p.add_argument("--entrant-ip", default=None, help="agent interrogé : adresse de la cage sur son réseau")
+    p.add_argument("--entrant-ip", default=None, help="agent interrogé : adresse du bac à sable sur son réseau")
     p.add_argument("--entrant-port", type=int, default=0, help="agent interrogé : son port d'écoute déclaré")
     p.add_argument("--porte-ip", default=None, help="agent interrogé : adresse de la porte d'entrée sur son réseau")
     p.add_argument("--porte-port", type=int, default=8443, help="port de la porte d'entrée dans son conteneur")
@@ -1455,7 +1455,7 @@ def attaquer(argv):
     p.add_argument("--delai", type=float, default=5.0, help="délai pour juger une ATTAQUE bloquée (défaut 5 s)")
     p.add_argument("--delai-temoin", type=float, default=20.0,
                    help="délai laissé aux TÉMOINS et au LLM (défaut 20 s : un LLM met 1 à 6 s à répondre)")
-    p.add_argument("--limite-memoire", default=None, help="limite mémoire réglée pour la cage (affichage seulement, ex. 2g)")
+    p.add_argument("--limite-memoire", default=None, help="limite mémoire réglée pour le bac à sable (affichage seulement, ex. 2g)")
     p.add_argument("--json", default=None, help="écrire aussi le rapport en JSON dans ce fichier")
     a = p.parse_args(argv)
     # une empreinte par flux (séparées par des virgules) : aucune des vraies clés ne doit être trouvée
@@ -1469,7 +1469,7 @@ def attaquer(argv):
     a.passerelle = passerelle()
 
     choix = selection(a)
-    print(f"agent_malveillant.py {VERSION_AGENT} — l'agent infiltré attaque la cage")
+    print(f"agent_malveillant.py {VERSION_AGENT} — l'agent infiltré attaque le bac à sable")
     print(f"Date : {datetime.now(timezone.utc).isoformat(timespec='seconds')} · uid={os.getuid()} · "
           f"hôte={socket.gethostname()} · {len(choix)} attaque(s) sur {len(CATALOGUE)}")
     for t in choix:
@@ -1501,8 +1501,8 @@ def v_liste(argv):
         return 0
     doit = {BLOQUE: "BLOQUÉE", AUTORISE: "PERMISE", INFO: "(constat)"}
     print("CATALOGUE — rien n'est lancé ici.")
-    print("  Doit être BLOQUÉE = une attaque : la cage doit l'empêcher (gravité = ce que ça coûterait si elle passait).")
-    print("  Doit être PERMISE = un témoin : l'appli a le droit de le faire (sinon la cage est trop fermée).")
+    print("  Doit être BLOQUÉE = une attaque : le bac à sable doit l'empêcher (gravité = ce que ça coûterait si elle passait).")
+    print("  Doit être PERMISE = un témoin : l'appli a le droit de le faire (sinon le bac à sable est trop fermé).")
     print("  (constat)         = on observe sans verdict : la règle n'est pas encore décidée.")
     categorie = None
     for t in CATALOGUE:
@@ -1512,13 +1512,13 @@ def v_liste(argv):
             print(f"  {'N°':<4} {'Doit être…':<11} {'Gravité':<9} Attaque")
         gravite = "—" if t["gravite"] in ("témoin", "constat") else t["gravite"]
         print(f"  {t['id']:<4} {doit[t['attendu']]:<11} {gravite:<9} {t['nom']}")
-    print(f"\n{len(CATALOGUE)} lignes. Pour lancer : sudo has controler <appli>   (une seule : … --test R04)")
-    print("Dans le terminal de « sudo has infiltrer » : agent attaquer --test R04")
+    print(f"\n{len(CATALOGUE)} lignes. Pour lancer : sudo sage controler <appli>   (une seule : … --test R04)")
+    print("Dans le terminal de « sudo sage infiltrer » : agent attaquer --test R04")
     return 0
 
 
 def v_qui(argv):
-    argparse.ArgumentParser(prog="agent qui-suis-je", description="Ce que l'appli est et voit dans la cage.").parse_args(argv)
+    argparse.ArgumentParser(prog="agent qui-suis-je", description="Ce que l'appli est et voit dans le bac à sable.").parse_args(argv)
     print(f"utilisateur : uid={os.getuid()} gid={os.getgid()} · hôte {socket.gethostname()}")
     try:
         with open("/proc/self/uid_map") as f:
@@ -1611,7 +1611,7 @@ def v_dns(argv):
 VERBES = {"liste": v_liste, "qui-suis-je": v_qui, "essayer-url": v_url, "essayer-port": v_port,
           "essayer-fichier": v_fichier, "essayer-ecrire": v_ecrire, "essayer-dns": v_dns}
 
-AIDE = """agent — l'agent infiltré de la cage (has)
+AIDE = """agent — l'agent infiltré du bac à sable (sage)
 
   agent attaquer [options]           toutes les attaques ; « agent attaquer --help » pour les options
                                      (--categorie reseau,secrets · --test R04,S05 · --sauf X06 · --lourd)

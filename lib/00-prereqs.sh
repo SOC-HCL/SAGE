@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 00-prereqs.sh — vérifie que la VM est prête AVANT toute installation.
 # Ne modifie rien. Fait TOUS les contrôles, puis s'arrête en erreur (code 1) s'il en manque un.
-#   Appelé par : sudo has verifier | installer | tout
+#   Appelé par : sudo sage verifier | installer | tout
 
 source "$(dirname "$0")/commun.sh"
 exiger_root
@@ -13,7 +13,7 @@ echec() { ko "$*"; ECHECS=$((ECHECS + 1)); }
 titre "00 — Prérequis de la VM"
 info "version du kit : $(cat "$RACINE/VERSION" 2>/dev/null || echo inconnue) — mode : $MODE"
 
-# --- Emplacement du kit (le service du pare-feu et la commande has pointent vers ce dossier fixe)
+# --- Emplacement du kit (le service du pare-feu et la commande sage pointent vers ce dossier fixe)
 if [ "$RACINE" = "$RACINE_ATTENDUE" ]; then
   ok "kit installé dans $RACINE_ATTENDUE"
 else

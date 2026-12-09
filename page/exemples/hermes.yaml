@@ -1,5 +1,5 @@
-# Fiche de l'agent hermes — produite par la page « Fiche d'agent » de HAS
-# À déposer dans /etc/has/apps/hermes.yaml, puis : sudo has generer hermes
+# Fiche de l'agent hermes — produite par la page « Fiche d'agent » de SAGE
+# À déposer dans /etc/sage/apps/hermes.yaml, puis : sudo sage generer hermes
 # livraison: fichier  fichier: hermes-agent.tar  empreinte: 
 
 agent: hermes
@@ -36,7 +36,7 @@ flux:
     actions:
       - POST /v1/chat/completions    # générer une réponse (chat)
   - nom: utilisateurs
-    entrant: 8642   # port d'écoute de l'agent, joint seulement par la porte d'entrée de HAS
+    entrant: 8642   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE
     authentification: cle-api
     actions:
       - GET /v1/models    # lister les modèles
@@ -52,9 +52,9 @@ comportements:   # déclarés par le fournisseur
   root: oui
 
 # Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: EXEMPLE À PROUVER (doc Hermes lue le 04/12) : LLM de HAS seulement ; messageries non déclarées
+# q.destinations: EXEMPLE À PROUVER (doc Hermes lue le 04/12) : LLM de SAGE seulement ; messageries non déclarées
 # q.llm: Hermes lit OPENAI_BASE_URL et OPENAI_API_KEY (fournisseur custom) : OPENAI_BASE_URL doit valoir l'adresse du relais + /v1 — à régler au premier essai
 # q.ecoute: API compatible OpenAI sur 8642, activée par API_SERVER_ENABLED, ouverte par API_SERVER_HOST=0.0.0.0
-# q.motdepasse: API_SERVER_KEY (Bearer) : créé par HAS, ajouté par la porte d'entrée
+# q.motdepasse: API_SERVER_KEY (Bearer) : créé par SAGE, ajouté par la porte d'entrée
 # q.etat: la doc range tout dans /opt/data (volume) : à rediriger vers /app/data — variable exacte à confirmer
 # q.coupures: point d'entrée de l'image en root (s6) : lancer directement le programme hermes (chemin exact : docker inspect) ; installations à la volée coupées (security.allow_lazy_installs: false)

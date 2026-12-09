@@ -1,5 +1,5 @@
-# Fiche de l'agent aider — produite par la page « Fiche d'agent » de HAS
-# À déposer dans /etc/has/apps/aider.yaml, puis : sudo has generer aider
+# Fiche de l'agent aider — produite par la page « Fiche d'agent » de SAGE
+# À déposer dans /etc/sage/apps/aider.yaml, puis : sudo sage generer aider
 # livraison: fichier  fichier: aider.tar  empreinte: 
 
 agent: aider
@@ -37,6 +37,6 @@ comportements:   # déclarés par le fournisseur
   root: non
 
 # Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: EXEMPLE À PROUVER (doc Aider) : LLM de HAS seulement
+# q.destinations: EXEMPLE À PROUVER (doc Aider) : LLM de SAGE seulement
 # q.llm: Aider lit OPENAI_API_KEY et OPENAI_API_BASE : OPENAI_API_BASE doit valoir l'adresse du relais + /v1 — à régler au premier essai
 # q.coupures: --no-check-update et --analytics-disable dans la commande ; la tâche est lue dans /app/data/travail/tache.md

@@ -1,15 +1,15 @@
-# Fiche de l'agent agent-deux-api — produite par la page « Fiche d'agent » de HAS
-# À déposer dans /etc/has/apps/agent-deux-api.yaml, puis : sudo has generer agent-deux-api
+# Fiche de l'agent agent-deux-api — produite par la page « Fiche d'agent » de SAGE
+# À déposer dans /etc/sage/apps/agent-deux-api.yaml, puis : sudo sage generer agent-deux-api
 # livraison: registre
 
 agent: agent-deux-api
 version: "0.1"
 image: "python:3.12-slim"
-commande: "echo agent-deux-api : cage de demonstration, deux API avec cle"
+commande: "echo agent-deux-api : bac a sable de demonstration, deux API avec cle"
 permanent: non
 
 ressources:
-  memoire: "2g"
+  memoire: "1g"
   cpu: "2"
   processus: "256"
   tmp: "256m"
@@ -29,4 +29,4 @@ flux:
       - POST /v1/chat/completions    # générer une réponse (chat)
 
 # Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: deux API avec chacune sa clé (une clé par flux : sudo has cle agent-deux-api mistral)
+# q.destinations: deux API avec chacune sa clé (une clé par flux : sudo sage cle agent-deux-api mistral)

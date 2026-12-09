@@ -8,12 +8,12 @@ echecs=0
 etape() { echo; echo "== $1"; }
 compter() { if [ "$1" -ne 0 ]; then echecs=$((echecs + 1)); echo "   → ÉCHEC"; fi; }
 
-etape "Syntaxe bash (has, lib/*.sh, cage/*.sh)"
-for f in "$KIT/has" "$KIT"/lib/*.sh "$KIT"/cage/*.sh; do bash -n "$f" || { echo "   $f"; compter 1; }; done
+etape "Syntaxe bash (sage, lib/*.sh, cage/*.sh)"
+for f in "$KIT/sage" "$KIT"/lib/*.sh "$KIT"/cage/*.sh; do bash -n "$f" || { echo "   $f"; compter 1; }; done
 echo "   OK"
 
 etape "shellcheck (avertissements)"
-if command -v shellcheck >/dev/null; then shellcheck -S warning "$KIT/has" "$KIT"/lib/*.sh "$ICI"/*.sh; rc=$?; compter $rc; [ $rc -ne 0 ] || echo "   OK"
+if command -v shellcheck >/dev/null; then shellcheck -S warning "$KIT/sage" "$KIT"/lib/*.sh "$ICI"/*.sh; rc=$?; compter $rc; [ $rc -ne 0 ] || echo "   OK"
 else echo "   shellcheck absent : sauté (apt install shellcheck)"; fi
 
 etape "Fonctions de lib/commun.sh"

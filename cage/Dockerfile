@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
-# Image de la cage — projet Hospital Agent Sandbox (HAS)
+# Image du bac à sable — projet Secure Agent Guarded Environment (SAGE)
 # = image du fournisseur (APP_IMAGE_BASE) + nono ; le point d'entrée est nono lui-même (l'agent démarre SOUS nono).
-# Toutes les valeurs viennent de /etc/has/has.conf et /etc/has/apps/<appli>.env (via has).
+# Toutes les valeurs viennent de /etc/sage/sage.conf et /etc/sage/apps/<appli>.env (via sage).
 
 ARG APP_IMAGE_BASE=python:3.12-slim
 
@@ -9,7 +9,7 @@ ARG APP_IMAGE_BASE=python:3.12-slim
 # Elle n'a besoin ni de shell, ni de Python, ni d'aucun outil : seulement du programme de l'agent.
 # Tout ce qu'il faut ajouter est préparé dans l'étape 1 (alpine), puis simplement copié.
 
-# --- Étape 1 : récupérer nono (version figée, empreinte vérifiée) et préparer les dossiers de la cage
+# --- Étape 1 : récupérer nono (version figée, empreinte vérifiée) et préparer les dossiers du bac à sable
 FROM alpine:3.22 AS nono
 ARG NONO_URL
 ARG NONO_SHA256
@@ -26,6 +26,6 @@ COPY --from=nono /ajout/ /
 # (L'agent de test et l'outil de diagnostic ne sont PAS dans l'image de l'appli :
 #  ils sont dans l'image de contrôle, cage/controle/Dockerfile.)
 USER 0
-# nono lance lui-même l'agent, avec le profil de la cage (monté en lecture seule par compose) :
+# nono lance lui-même l'agent, avec le profil du bac à sable (monté en lecture seule par compose) :
 # la commande de l'agent (APP_COMMANDE) vient après « -- ».
 ENTRYPOINT ["/usr/local/bin/nono", "run", "--profile", "/etc/nono/profile.json", "--"]

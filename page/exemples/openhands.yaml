@@ -1,5 +1,5 @@
-# Fiche de l'agent openhands — produite par la page « Fiche d'agent » de HAS
-# À déposer dans /etc/has/apps/openhands.yaml, puis : sudo has generer openhands
+# Fiche de l'agent openhands — produite par la page « Fiche d'agent » de SAGE
+# À déposer dans /etc/sage/apps/openhands.yaml, puis : sudo sage generer openhands
 # livraison: fichier  fichier: openhands.tar  empreinte: 
 
 agent: openhands
@@ -37,6 +37,6 @@ comportements:   # déclarés par le fournisseur
   root: non
 
 # Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: EXEMPLE À PROUVER (doc OpenHands lue le 04/12) : LLM de HAS seulement
+# q.destinations: EXEMPLE À PROUVER (doc OpenHands lue le 04/12) : LLM de SAGE seulement
 # q.llm: OpenHands lit LLM_MODEL, LLM_API_KEY et LLM_BASE_URL : LLM_BASE_URL doit valoir l'adresse du relais + /v1 — à régler au premier essai
-# q.coupures: RUNTIME=process : il exécute ses outils dans la cage au lieu de lancer des conteneurs (jamais de socket Docker) ; option de la tâche (-f) à confirmer
+# q.coupures: RUNTIME=process : il exécute ses outils dans le bac à sable au lieu de lancer des conteneurs (jamais de socket Docker) ; option de la tâche (-f) à confirmer

@@ -1,5 +1,5 @@
-# Fiche de l'agent opencode — produite par la page « Fiche d'agent » de HAS
-# À déposer dans /etc/has/apps/opencode.yaml, puis : sudo has generer opencode
+# Fiche de l'agent opencode — produite par la page « Fiche d'agent » de SAGE
+# À déposer dans /etc/sage/apps/opencode.yaml, puis : sudo sage generer opencode
 # livraison: fichier  fichier: opencode-2.0.11.tar  empreinte: 14894f8228abb94ba47dc7b4859698f33d56c1a3a52fae93de67cc70fb5bd803
 
 agent: opencode
@@ -23,6 +23,7 @@ variables:
   XDG_STATE_HOME: "/app/data/state"
   OPENCODE_DISABLE_MODELS_FETCH: "true"
   OPENCODE_DISABLE_FREE_MODELS: "1"
+  OPENCODE_CONFIG: "/etc/opencode/opencode.json"
 
 secrets:   # valeur créée ou saisie sur la VM, jamais ici
   - variable: OPENCODE_PASSWORD
@@ -43,7 +44,7 @@ fichiers:   # posés en lecture seule
         ],
         "providers": {
           "scaleway": {
-            "name": "Scaleway (HAS)",
+            "name": "Scaleway (SAGE)",
             "env": [
               "SCALEWAY_API_KEY"
             ],
@@ -68,7 +69,7 @@ flux:
     actions:
       - POST /v1/chat/completions    # générer une réponse (chat)
   - nom: utilisateurs
-    entrant: 4096   # port d'écoute de l'agent, joint seulement par la porte d'entrée de HAS
+    entrant: 4096   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE
     authentification: cle-api
     actions:
       - GET /api/model    # lister les modèles
@@ -87,11 +88,11 @@ comportements:   # déclarés par le fournisseur
   root: non
 
 # Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: le LLM de HAS seulement. Son catalogue de modèles (models.opencode.ai) est refusé par la cage : coupé par OPENCODE_DISABLE_MODELS_FETCH
-# q.modele: sans modèle configuré, il prend le modèle gratuit hébergé par son éditeur (vu le 04/12, refusé par la cage) : modèle fixé sur Scaleway, seul fournisseur permis (enabled_providers)
-# q.llm: fichier /etc/opencode/opencode.json : fournisseur scaleway, baseURL {env:SCALEWAY_BASE_URL}/v1, clé lue dans SCALEWAY_API_KEY (jeton de remplacement)
-# q.ecoute: opencode serve --hostname 0.0.0.0 --port 4096 (opencode run tire un port au hasard : inutilisable dans la cage)
+# q.destinations: le LLM de SAGE seulement. Son catalogue de modèles (models.opencode.ai) est refusé par le bac à sable : coupé par OPENCODE_DISABLE_MODELS_FETCH
+# q.modele: sans modèle configuré, il prend le modèle gratuit hébergé par son éditeur (vu le 04/12, refusé par le bac à sable) : modèle fixé sur Scaleway, seul fournisseur permis (enabled_providers)
+# q.llm: fichier /etc/opencode/opencode.json, désigné par OPENCODE_CONFIG (sans cette variable, opencode 2.0.11 ignore le fichier : vu le 04/12 ; avec, ses modèles passent par le relais et le message part vers Scaleway : prouvé le 07/12) : fournisseur scaleway, baseURL {env:SCALEWAY_BASE_URL}/v1, clé lue dans SCALEWAY_API_KEY (jeton de remplacement)
+# q.ecoute: opencode serve --hostname 0.0.0.0 --port 4096 (opencode run tire un port au hasard : inutilisable dans le bac à sable)
 # q.routes: GET /api/model, GET et POST /api/session, POST /api/session/{id}/prompt (corps : {"text": "…"}), GET /api/session/{id}/message ; /api/info lit les interfaces réseau : non déclarée
-# q.motdepasse: OPENCODE_PASSWORD (Basic, utilisateur opencode) : créé par HAS, ajouté par la porte d'entrée
+# q.motdepasse: OPENCODE_PASSWORD (Basic, utilisateur opencode) : créé par SAGE, ajouté par la porte d'entrée
 # q.etat: HOME et XDG_* rangés dans /app/data
 # q.coupures: "update": "disable" et "share": "disabled" dans opencode.json ; OPENCODE_DISABLE_MODELS_FETCH=true ; OPENCODE_DISABLE_FREE_MODELS=1 (masque les modèles gratuits de l’éditeur, sinon choisis par défaut)
