@@ -122,13 +122,17 @@ EOF
     ajouter) cat <<'EOF'
 sudo sage ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
   Ajoute (ou met à jour) un agent en une seule commande, dans l'ordre, et s'arrête au premier problème :
-    1. vérifie la fiche (rien n'est modifié si elle n'est pas conforme) ;
+    1. vérifie la fiche (rien n'est modifié si elle n'est pas conforme) ; agent déjà en service : affiche
+       ce qui change, et ce qui S'ÉLARGIT (nouveau code, sortie, action, ressource, comportement…)
+       doit être confirmé en retapant son nom ; la version en place est mise de côté ;
     2. si --image : vérifie l'empreinte du fichier (--empreinte, donnée par le fournisseur),
        charge l'image (docker load) et vérifie qu'elle porte le nom écrit dans la fiche ;
        sans --image : l'image sera téléchargée au déploiement ;
     3. range la fiche dans /etc/sage/apps/<agent>.yaml (l'ancienne est gardée en copie datée) ;
     4. generer ; 5. la clé : demandée en mode prod si absente, clé de démo en mode test ;
-    6. deployer ; 7. controler : l'agent infiltré attaque le bac à sable → « LE BAC À SABLE TIENT » attendu.
+    6. deployer, puis l'agent infiltré attaque le bac à sable ; 7. si ça ne tient pas (attaque passée, ou
+       l'agent ne fait plus ce qui lui est permis) : retour automatique à la version précédente ;
+       un agent nouveau est mis hors service (fiche, clés et rapports gardés).
   Exemple : sudo sage ajouter ~/assistant-cr.yaml --image ~/assistant-cr.tar --empreinte 3f2a…
 EOF
     ;;
@@ -807,6 +811,83 @@ maj() {
   erreur "après la mise à jour du système, le bac à sable ne tient plus pour : $ECHECS (voir sudo sage traces <appli>)"
 }
 
+# --- « ajouter » sûr (09/12) : un agent déjà en place n'est changé qu'après confirmation de ce qui s'élargit, et
+# revient tout seul à sa version précédente si la nouvelle ne tient pas.
+
+# confirmer_changements <fiche en place> <nouvelle fiche> <nom> [<fichier .tar>] : affiche ce qui change ; s'il y a
+# des élargissements, il faut retaper le nom de l'agent (au clavier), sinon rien n'est fait.
+confirmer_changements() {
+  local en_place="$1" fiche="$2" nom="$3" tar="${4:-}" changes l larges
+  changes="$(python3 "$RACINE/lib/fiche.py" comparer "$en_place" "$fiche")" \
+    || erreur "comparaison impossible avec la fiche en place ($en_place) : rien n'a été fait" "$CORR_SYSTEME"
+  [ -z "$tar" ] || changes+=$'\n'"E|nouvelle image fournie : $(basename "$tar") (nouveau code)"
+  changes="$(sed '/^$/d' <<<"$changes")"
+  if [ -z "$changes" ]; then ok "$nom est déjà en place avec cette fiche : rien ne change"; return 0; fi
+  larges="$(grep -c '^E|' <<<"$changes" || true)"
+  if [ "$larges" -gt 0 ]; then avert "ce qui s'ÉLARGIT pour $nom ($larges) :"; fi
+  while IFS= read -r l; do [ "${l%%|*}" != E ] || echo "      + ${l#*|}"; done <<<"$changes"
+  if grep -q '^[RA]|' <<<"$changes"; then
+    info "ce qui se resserre ou change sans élargir :"
+    while IFS= read -r l; do
+      case "${l%%|*}" in R) echo "      – ${l#*|}" ;; A) echo "      · ${l#*|}" ;; esac
+    done <<<"$changes"
+  fi
+  if [ "$larges" -eq 0 ]; then ok "aucun élargissement : pas de confirmation à donner"; return 0; fi
+  [ -t 0 ] || erreur "des élargissements sont à confirmer au clavier : rien n'a été fait" "se connecter en SSH et relancer la commande à la main"
+  local reponse
+  read -rp "  Ces élargissements ont-ils été validés par le SOC ? Retaper « $nom » pour les accepter (autre chose = annuler) : " reponse
+  [ "$reponse" = "$nom" ] || erreur "élargissements non acceptés : rien n'a été fait, $nom reste comme il était" "revoir la fiche avec le fournisseur et le SOC, puis relancer"
+  install -d -m 750 "$VARLOG_DIR/deploiements"
+  echo "$(date -Is) $nom : élargissements acceptés par ${SUDO_USER:-root} : $(grep '^E|' <<<"$changes" | cut -d'|' -f2- | paste -sd';' -)" \
+    >> "$VARLOG_DIR/deploiements/actions.log"
+  ok "élargissements acceptés (notés dans $VARLOG_DIR/deploiements/actions.log)"
+}
+
+# garder_retour <nom> : met de côté la version en place (fiche, description, fichiers de configuration, images)
+garder_retour() {
+  local nom="$1" d="$VARLIB_DIR/retour/$1" img base
+  rm -rf "$d"; install -d -m 700 "$d"
+  cp -p "$APPS_DIR/$nom.yaml" "$APPS_DIR/$nom.env" "$d/"
+  [ ! -d "$APPS_DIR/$nom.fichiers" ] || cp -rp "$APPS_DIR/$nom.fichiers" "$d/"
+  img="$(sed -n 's/^APP_IMAGE="\(.*\)"$/\1/p' "$APPS_DIR/$nom.env")"
+  base="$(sed -n 's/^APP_IMAGE_BASE="\(.*\)"$/\1/p' "$APPS_DIR/$nom.env")"
+  docker tag "$img" "sage/$nom:retour" 2>/dev/null || avert "image $img absente : le retour arrière la reconstruira"
+  docker tag "$base" "sage/$nom:retour-base" 2>/dev/null || true
+  printf '%s|%s\n' "$img" "$base" > "$d/images"
+  ok "version en place mise de côté ($d, images sage/$nom:retour) : retour automatique si la nouvelle ne tient pas"
+}
+
+# revenir <nom> : remet la version mise de côté par garder_retour (le déploiement est fait ensuite)
+revenir() {
+  local nom="$1" d="$VARLIB_DIR/retour/$1" img base
+  cp -p "$d/$nom.yaml" "$d/$nom.env" "$APPS_DIR/"
+  rm -rf "$APPS_DIR/$nom.fichiers"; [ ! -d "$d/$nom.fichiers" ] || cp -rp "$d/$nom.fichiers" "$APPS_DIR/"
+  IFS='|' read -r img base < "$d/images"
+  docker image inspect "sage/$nom:retour-base" >/dev/null 2>&1 && docker tag "sage/$nom:retour-base" "$base"
+  docker image inspect "sage/$nom:retour" >/dev/null 2>&1 && docker tag "sage/$nom:retour" "$img"
+  ok "fiche, description, fichiers et images de la version précédente remis"
+}
+
+# oublier_retour <nom> : la nouvelle version tient, la copie de côté ne sert plus
+oublier_retour() {
+  rm -rf "$VARLIB_DIR/retour/$1"
+  docker image rm "sage/$1:retour" "sage/$1:retour-base" >/dev/null 2>&1 || true
+}
+
+# deployer_controler <nom> : déploie puis contrôle ; ECHEC vide si le bac à sable tient et que l'agent fait son travail
+deployer_controler() {
+  local nom="$1" fr statut detail code
+  ECHEC=""
+  set +e; ( deployer "$nom" ); code=$?; set -e
+  if [ "$code" -ne 0 ]; then ECHEC="le déploiement a échoué (cause juste au-dessus)"; return 0; fi
+  titre "L'agent infiltré attaque le bac à sable de $nom"
+  fr="$(mktemp)"
+  set +e; SAGE_RESULTAT_FICHIER="$fr" etape 80-controle "$nom" controle; code=$?; set -e
+  IFS='|' read -r statut detail _ < "$fr" 2>/dev/null || true
+  rm -f "$fr"
+  [ "${statut:-}" = "tient" ] && [ "$code" -eq 0 ] || ECHEC="${detail:-contrôle impossible (code $code)}"
+}
+
 # ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>] : un agent en une commande
 ajouter() {
   charger_config
@@ -832,6 +913,14 @@ ajouter() {
   nom="$(python3 -c 'import sys,yaml; print(str(yaml.safe_load(open(sys.argv[1]))["agent"]).strip())' "$fiche")"
   image="$(python3 -c 'import sys,yaml; print(str(yaml.safe_load(open(sys.argv[1]))["image"]).strip())' "$fiche")"
   ok "fiche conforme : agent $nom, image $image"
+  # Agent déjà en service : ce qui change, confirmé s'il y a des élargissements, puis la version en place est
+  # mise de côté (avant de charger une image, qui peut remplacer celle du même nom)
+  local en_service=0
+  if [[ " $APPLIS " == *" $nom "* ]] && [ -f "$APPS_DIR/$nom.yaml" ] && [ -f "$APPS_DIR/$nom.env" ]; then
+    en_service=1
+    confirmer_changements "$APPS_DIR/$nom.yaml" "$fiche" "$nom" "$tar"
+    garder_retour "$nom"
+  fi
 
   titre "2/7 — L'image du fournisseur"
   if [ -n "$tar" ]; then
@@ -886,13 +975,36 @@ ajouter() {
   fi
   [ -z "${AGENT_SECRETS:-}" ] || preparer_secrets_agent
 
-  titre "6/7 — Déployer"
-  deployer "$nom"
-
-  titre "7/7 — L'agent infiltré attaque le bac à sable"
-  controler "$nom"
+  titre "6/7 — Déployer, puis l'agent infiltré attaque le bac à sable"
+  deployer_controler "$nom"
   install -d -m 750 "$VARLOG_DIR/deploiements"
-  echo "$(date -Is) agent $nom ajouté par ${SUDO_USER:-root} (fiche $fiche${tar:+, image $tar})" >> "$VARLOG_DIR/deploiements/actions.log"
+  if [ -z "$ECHEC" ]; then
+    [ "$en_service" -eq 0 ] || oublier_retour "$nom"
+    echo "$(date -Is) agent $nom ajouté par ${SUDO_USER:-root} (fiche $fiche${tar:+, image $tar})" >> "$VARLOG_DIR/deploiements/actions.log"
+    titre "7/7 — $nom en service"
+    ok "le bac à sable tient pour $nom et l'agent fait ce qui lui est permis"
+    return 0
+  fi
+
+  titre "7/7 — Ça ne tient pas : $ECHEC"
+  local raison="$ECHEC"
+  if [ "$en_service" -eq 1 ]; then
+    avert "la nouvelle version de $nom n'est pas gardée : retour à la version précédente"
+    revenir "$nom"
+    deployer_controler "$nom"
+    if [ -z "$ECHEC" ]; then
+      oublier_retour "$nom"
+      echo "$(date -Is) agent $nom : nouvelle version refusée ($raison), version précédente remise (fiche $fiche)" >> "$VARLOG_DIR/deploiements/actions.log"
+      erreur "nouvelle version de $nom refusée : $raison. La version précédente est remise et son bac à sable tient" \
+        "voir le détail du refus : sudo sage traces $nom" "corriger avec le fournisseur, puis relancer : sudo sage ajouter $fiche"
+    fi
+    avert "la version précédente ne tient plus non plus ($ECHEC)"
+  fi
+  charger_appli "$nom" >/dev/null
+  hors_service
+  echo "$(date -Is) agent $nom mis hors service : $raison (fiche $fiche)" >> "$VARLOG_DIR/deploiements/actions.log"
+  erreur "$nom ne tient pas : $raison. Il est mis hors service (rien ne tourne, pare-feu et porte d'entrée retirés) ; fiche, clés et rapports gardés" \
+    "voir le détail : sudo sage traces $nom" "corriger la fiche dans la page (ou avec le fournisseur), puis relancer : sudo sage ajouter ~/$nom.yaml"
 }
 
 # shellcheck disable=SC2120  # sans argument : toutes les applis de APPLIS
@@ -972,13 +1084,9 @@ arreter() {
   ok "$APP_NOM arrêtée (rien n'est supprimé ; « sudo sage demarrer $APP_NOM » pour la relancer)"
 }
 
-retirer() {
-  charger_config
-  charger_appli "${1:-}"
-  [ -t 0 ] || erreur "le retrait demande une confirmation au clavier" "se connecter en SSH et relancer la commande à la main"
-  local reponse
-  read -rp "Retirer $APP_NOM de la VM (conteneur, réseau, pare-feu) ? Retaper son nom pour confirmer : " reponse
-  [ "$reponse" = "$APP_NOM" ] || erreur "confirmation incorrecte : rien n'a été fait" "relancer et retaper exactement le nom de l'agent ($APP_NOM)"
+# hors_service : arrête l'agent chargé (charger_appli) et le retire de la VM — conteneur, réseau, pare-feu, porte
+# d'entrée, APPLIS — sans rien demander. Garde sa fiche, sa description, ses clés, ses données et ses rapports.
+hors_service() {
   install -d -m 700 "$SECRETS_DIR"; [ -d "$CLES_DIR" ] || install -d -m 500 "$CLES_DIR"   # monté par compose
   # La porte d'entrée est branchée sur le réseau d'un agent interrogé : la débrancher avant de le supprimer
   docker network disconnect -f "$(reseau_cage)" sage-porte >/dev/null 2>&1 || true
@@ -992,6 +1100,16 @@ retirer() {
   if [ -n "$ENTRANT_PORT" ] || docker ps -a --format '{{.Names}}' | grep -qx sage-porte; then
     etape 60-porte   # la porte d'entrée sans cet agent (arrêtée s'il n'y a plus d'agent interrogé)
   fi
+}
+
+retirer() {
+  charger_config
+  charger_appli "${1:-}"
+  [ -t 0 ] || erreur "le retrait demande une confirmation au clavier" "se connecter en SSH et relancer la commande à la main"
+  local reponse
+  read -rp "Retirer $APP_NOM de la VM (conteneur, réseau, pare-feu) ? Retaper son nom pour confirmer : " reponse
+  [ "$reponse" = "$APP_NOM" ] || erreur "confirmation incorrecte : rien n'a été fait" "relancer et retaper exactement le nom de l'agent ($APP_NOM)"
+  hors_service
   info "gardés : $APP_ENV, $SECRETS_DIR/$APP_NOM, $VARLIB_DIR/$APP_NOM, $VARLOG_DIR/$APP_NOM"
   info "image gardée : $APP_IMAGE (sudo docker image rm $APP_IMAGE pour libérer la place)"
   info "pour la remettre : sudo sage deployer $APP_NOM (et la rajouter à APPLIS)"
@@ -1142,6 +1260,10 @@ acces() {
   charger_appli "${1:-}"
   [ -n "$ENTRANT_PORT" ] || erreur "$APP_NOM n'est pas interrogé : sa fiche ne déclare pas de flux entrant" "s'il doit l'être : dans la page, Ses flux → type Entrant, ses actions, permanent: oui ; puis sudo sage ajouter ~/$APP_NOM.yaml"
   local f="$PORTE_DIR/cles/$APP_NOM"
+  case "${2:-}" in
+    ""|--nouvelle-cle) [ $# -le 2 ] || erreur "argument en trop : ${3}" "sudo sage acces $APP_NOM [--nouvelle-cle]" ;;
+    *) erreur "option inconnue : $2 (rien n'a été fait)" "pour changer la clé d'accès : sudo sage acces $APP_NOM --nouvelle-cle" ;;
+  esac
   if [ "${2:-}" = "--nouvelle-cle" ]; then
     [ -t 0 ] || erreur "le changement de clé demande une confirmation au clavier" "se connecter en SSH et relancer la commande à la main"
     local reponse
@@ -1168,6 +1290,8 @@ acces() {
   echo
   avert "à transmettre à l'appelant par un canal sûr ; elle n'est écrite dans aucun journal"
   [ "$MODE" = "prod" ] || info "exemple depuis la VM : curl -k -H \"Authorization: Bearer \$(sudo cat $f)\" https://127.0.0.1:$PORTE_PORT/$APP_NOM/…"
+  info "page de test (dans un navigateur, sans rien installer) : https://${ip:-<VM>}:$PORTE_PORT/_sage/tester"
+  info "  depuis un PC sans accès direct au port $PORTE_PORT : ssh -L $PORTE_PORT:127.0.0.1:$PORTE_PORT <compte>@<VM>, puis https://localhost:$PORTE_PORT/_sage/tester"
 }
 
 # ====================================================================== OBSERVER ET PROUVER

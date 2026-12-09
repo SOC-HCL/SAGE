@@ -1,0 +1,131 @@
+# Fiche de l'agent agent-chat — produite par la page « Fiche d'agent » de SAGE
+# À déposer dans /etc/sage/apps/agent-chat.yaml, puis : sudo sage generer agent-chat
+# livraison: registre
+
+agent: agent-chat
+version: "1.0"
+image: "python:3.12-slim"
+commande: "python3 /etc/agent-chat/agent.py"
+permanent: oui
+
+ressources:
+  memoire: "256m"
+  cpu: "1"
+  processus: "64"
+  tmp: "64m"
+
+fichiers:   # posés en lecture seule
+  - chemin: /etc/agent-chat/agent.py
+    contenu: |
+      #!/usr/bin/env python3
+      # agent-chat : agent de démonstration de SAGE. Il reçoit un message par la porte d'entrée et le passe au modèle
+      # Mistral par le relais de nono. Il ne voit jamais la vraie clé : MISTRAL_API_KEY est un jeton de remplacement,
+      # que nono échange contre la vraie clé au moment où l'appel sort du bac à sable.
+      # Routes : GET /api/sante, POST /api/message {"message": "..."} -> {"reponse": "...", "modele": "..."}
+      import json
+      import os
+      import sys
+      import urllib.error
+      import urllib.request
+      from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+      RELAIS = os.environ.get("MISTRAL_BASE_URL", "").rstrip("/")
+      JETON = os.environ.get("MISTRAL_API_KEY", "")
+      MODELE = os.environ.get("MODELE", "mistral-small-latest")
+      CONSIGNE = ("Tu es l'agent de démonstration de SAGE, un bac à sable pour agents d'IA. "
+                  "Réponds en français, simplement, en quatre phrases au plus.")
+      DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+      def demander(message):
+          corps = json.dumps({"model": MODELE, "max_tokens": 400,
+                              "messages": [{"role": "system", "content": CONSIGNE},
+                                           {"role": "user", "content": message}]}).encode()
+          requete = urllib.request.Request(RELAIS + "/v1/chat/completions", data=corps, method="POST",
+                                           headers={"Content-Type": "application/json",
+                                                    "Authorization": "Bearer " + JETON})
+          with DIRECT.open(requete, timeout=120) as r:
+              d = json.load(r)
+          return d["choices"][0]["message"]["content"], d.get("model", MODELE)
+
+
+      class Agent(BaseHTTPRequestHandler):
+          def repondre(self, code, objet):
+              corps = json.dumps(objet, ensure_ascii=False).encode()
+              self.send_response(code)
+              self.send_header("Content-Type", "application/json; charset=utf-8")
+              self.send_header("Content-Length", str(len(corps)))
+              self.end_headers()
+              self.wfile.write(corps)
+
+          def do_GET(self):
+              if self.path == "/api/sante":
+                  self.repondre(200, {"ok": True, "modele": MODELE, "relais": bool(RELAIS)})
+              else:
+                  self.repondre(404, {"erreur": "route inconnue"})
+
+          def do_POST(self):
+              if self.path != "/api/message":
+                  return self.repondre(404, {"erreur": "route inconnue"})
+              try:
+                  taille = int(self.headers.get("Content-Length") or 0)
+                  if not 0 < taille <= 20000:
+                      return self.repondre(400, {"erreur": "message vide ou trop long"})
+                  message = str(json.loads(self.rfile.read(taille)).get("message", "")).strip()
+              except (ValueError, AttributeError):
+                  return self.repondre(400, {"erreur": "corps attendu : {\"message\": \"...\"}"})
+              if not message or len(message) > 4000:
+                  return self.repondre(400, {"erreur": "message vide ou trop long (4000 caractères au plus)"})
+              try:
+                  texte, modele = demander(message)
+                  self.repondre(200, {"reponse": texte, "modele": modele})
+              except urllib.error.HTTPError as e:
+                  detail = e.read(300).decode("utf-8", "replace")
+                  self.repondre(502, {"erreur": f"le modèle a répondu {e.code}", "detail": detail})
+              except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
+                  self.repondre(502, {"erreur": "le modèle n'a pas pu être joint", "detail": str(e)[:300]})
+
+          def log_message(self, fmt, *args):
+              print("agent-chat :", fmt % args, file=sys.stdout, flush=True)
+
+
+      if __name__ == "__main__":
+          if not RELAIS:
+              print("agent-chat : MISTRAL_BASE_URL absent (le flux mistral manque dans la fiche)", flush=True)
+          print(f"agent-chat : à l'écoute sur le port 8080, modèle {MODELE}", flush=True)
+          ThreadingHTTPServer(("0.0.0.0", 8080), Agent).serve_forever()
+
+flux:
+  - nom: mistral
+    vers: https://api.mistral.ai
+    authentification: cle-api
+    variable: MISTRAL_API_KEY
+    actions:
+      - POST /v1/chat/completions    # générer une réponse (chat)
+  - nom: utilisateurs
+    entrant: 8080   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE
+    authentification: cle-api
+    actions:
+      - GET /api/sante    # vérifier que l'agent répond
+      - POST /api/message    # envoyer un message, recevoir la réponse de Mistral
+
+comportements:   # déclarés par le fournisseur
+  shell: non
+  interface: oui
+  messagerie: non
+  navigateur: non
+  installe: non
+  maj: non
+  telemetrie: non
+  conteneurs: non
+  root: non
+
+# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
+# q.destinations: l'API Mistral seulement (api.mistral.ai), par le relais de SAGE
+# q.modele: mistral-small-latest, fixé dans le script (variable MODELE)
+# q.llm: MISTRAL_BASE_URL (relais de nono) + /v1/chat/completions, jeton de remplacement dans MISTRAL_API_KEY
+# q.ecoute: 0.0.0.0, port 8080 (fixe)
+# q.routes: GET /api/sante ; POST /api/message, corps {"message": "…"}, réponse {"reponse": "…", "modele": "…"}
+# q.motdepasse: aucun : seule la clé d'accès SAGE, vérifiée par la porte
+# q.etat: aucun : n'écrit rien
+# q.coupures: rien à couper : script de démonstration sans dépendance, posé par la fiche (aucune image à construire)

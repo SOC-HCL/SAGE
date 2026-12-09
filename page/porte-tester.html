@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tester un agent — SAGE</title>
+<!--
+  Page de test de la porte d'entrée de SAGE, servie par la porte elle-même (https://<VM>:8443/_sage/tester).
+  Statique : elle ne contient ni clé ni donnée, ne garde rien (ni cookie, ni stockage), et n'appelle que la porte
+  (même adresse ; Content-Security-Policy connect-src 'self'). Chaque appel passe par les mêmes contrôles qu'un
+  autre appelant : clé d'accès de l'agent, actions déclarées dans sa fiche.
+-->
+<style>
+  :root{--marine:#0f2a43;--fond:#eef2f5;--blanc:#fff;--encre:#14222e;--doux:#5a6a7c;--trait:#d6dee6;--trait-fort:#aebccb;
+    --action:#1d5fb8;--action-fonce:#174d96;--permis:#1b7a43;--permis-f:#e3f3e9;--interdit:#b42318;--interdit-f:#fde8e6;
+    --texte:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+    --titre:Bahnschrift,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+    --mono:"Cascadia Mono",Consolas,ui-monospace,Menlo,monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--fond);color:var(--encre);font:15px/1.55 var(--texte)}
+  header{background:var(--marine);color:#fff}
+  header div{max-width:860px;margin:0 auto;padding:14px 24px;display:flex;align-items:center;gap:12px}
+  .sigle{font:700 13px var(--titre);letter-spacing:.08em;background:#fff;color:var(--marine);padding:4px 8px;border-radius:5px}
+  header h1{font:500 17px var(--titre);margin:0}
+  main{max-width:860px;margin:0 auto;padding:22px 24px 48px}
+  .note{color:var(--doux);font-size:14px;margin:0 0 18px}
+  .carte{background:var(--blanc);border:1px solid var(--trait);border-radius:14px;padding:18px 20px;margin-bottom:16px}
+  .ligne{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:14px}
+  @media (max-width:640px){.ligne{grid-template-columns:minmax(0,1fr)}}
+  label{display:block;font-weight:600;font-size:13.5px;margin-bottom:5px}
+  label small{font-weight:400;color:var(--doux)}
+  input,select,textarea{width:100%;font:inherit;color:inherit;border:1px solid var(--trait-fort);border-radius:8px;background:#fff;padding:8px 10px}
+  input,select{height:40px}
+  input.mono,textarea.mono{font:13.5px var(--mono)}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--action);box-shadow:0 0 0 3px #d4e3f7}
+  button{font:inherit;cursor:pointer;border-radius:8px}
+  .principal{height:40px;padding:0 18px;border:none;background:var(--action);color:#fff;font-weight:600}
+  .principal:hover{background:var(--action-fonce)}
+  .principal:disabled{background:#c7d2dd;cursor:wait}
+  #fil{display:flex;flex-direction:column;gap:10px;min-height:120px;max-height:56vh;overflow:auto;padding:4px 2px 10px}
+  .vide{color:var(--doux);font-size:14px;margin:auto 0;text-align:center}
+  .bulle{max-width:85%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .moi{align-self:flex-end;background:var(--marine);color:#fff;border-bottom-right-radius:4px}
+  .agent{align-self:flex-start;background:var(--fond);border:1px solid var(--trait);border-bottom-left-radius:4px}
+  .agent small,.erreur small{display:block;margin-top:6px;color:var(--doux);font-size:12px}
+  .erreur{align-self:stretch;background:var(--interdit-f);color:var(--interdit);border:1px solid #f3c9c4;border-radius:10px;padding:10px 14px}
+  .attente{align-self:flex-start;color:var(--doux);font-style:italic}
+  .saisie{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;border-top:1px solid var(--trait);padding-top:14px}
+  .saisie textarea{min-height:64px;resize:vertical}
+  details summary{cursor:pointer;font:600 15px var(--titre)}
+  details[open] summary{margin-bottom:12px}
+  .libre{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;margin-bottom:10px}
+  pre{background:var(--marine);color:#e6eef6;padding:10px 12px;border-radius:8px;font:12.5px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0}
+  pre:empty{display:none}
+</style>
+</head>
+<body>
+<header><div><span class="sigle">SAGE</span><h1>Tester un agent par la porte d'entrée</h1></div></header>
+<main>
+  <p class="note">Chaque message passe par la porte d'entrée, comme pour n'importe quel appelant : il faut la clé d'accès de l'agent (<code>sudo sage acces &lt;agent&gt;</code>), et seules les actions déclarées dans sa fiche passent. Cette page ne garde rien : la clé est à coller à chaque visite. N'y saisir que des données de test.</p>
+
+  <div class="carte ligne">
+    <div><label for="agent">Agent</label><input id="agent" class="mono" value="agent-chat" autocomplete="off" spellcheck="false"></div>
+    <div><label for="cle">Clé d'accès <small>donnée par sudo sage acces &lt;agent&gt;</small></label><input id="cle" class="mono" type="password" autocomplete="off" spellcheck="false" placeholder="à coller ici"></div>
+  </div>
+
+  <div class="carte">
+    <div id="fil" aria-live="polite"><p class="vide" id="vide">Écrivez un message : il traverse la porte, entre dans le bac à sable de l'agent, et la réponse du modèle revient ici.</p></div>
+    <form class="saisie" id="form">
+      <div><label for="message">Message <small>Ctrl + Entrée pour envoyer</small></label><textarea id="message" placeholder="Bonjour, peux-tu m'expliquer en deux phrases ce qu'est un bac à sable ?"></textarea></div>
+      <button type="submit" class="principal" id="envoyer">Envoyer</button>
+    </form>
+  </div>
+
+  <details class="carte">
+    <summary>Requête libre (pour un autre agent ou une autre route)</summary>
+    <div class="libre">
+      <select id="l-methode" aria-label="Méthode"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select>
+      <input id="l-chemin" class="mono" value="/api/sante" aria-label="Chemin, après le nom de l'agent" spellcheck="false">
+    </div>
+    <label for="l-corps">Corps JSON <small>facultatif</small></label>
+    <textarea id="l-corps" class="mono" rows="3" spellcheck="false"></textarea>
+    <div style="margin-top:10px"><button type="button" class="principal" id="l-envoyer">Envoyer la requête</button></div>
+    <pre id="l-resultat"></pre>
+  </details>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SENS = {
+  401: "clé d'accès absente ou fausse : la copier depuis « sudo sage acces <agent> »",
+  403: "méthode non déclarée dans la fiche de l'agent : refusée par la porte",
+  404: "chemin non déclaré dans la fiche, ou agent inconnu de la porte (sudo sage etat)",
+  502: "l'agent n'a pas pu répondre (sudo sage journaux <agent>)",
+  504: "l'agent a mis trop longtemps à répondre (sudo sage journaux <agent>)"
+};
+function appel(methode, chemin, corps) {
+  const agent = $("agent").value.trim(), cle = $("cle").value.trim();
+  const entetes = { "Authorization": "Bearer " + cle };
+  if (corps !== undefined) entetes["Content-Type"] = "application/json";
+  return fetch("/" + encodeURIComponent(agent) + chemin, { method: methode, headers: entetes, body: corps, cache: "no-store", credentials: "omit" });
+}
+function bulle(classe, texte, petit) {
+  $("vide")?.remove();
+  const d = document.createElement("div");
+  d.className = "bulle " + classe;
+  d.textContent = texte;
+  if (petit) { const s = document.createElement("small"); s.textContent = petit; d.appendChild(s); }
+  $("fil").appendChild(d); $("fil").scrollTop = $("fil").scrollHeight;
+  return d;
+}
+function sens(code, agent) { return (SENS[code] || "").replace("<agent>", agent); }
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const texte = $("message").value.trim(), agent = $("agent").value.trim();
+  if (!texte) return;
+  if (!$("cle").value.trim()) { bulle("erreur", "Collez d'abord la clé d'accès de l'agent.", "sudo sage acces " + agent); return; }
+  bulle("moi", texte); $("message").value = "";
+  const attente = bulle("attente", "L'agent transmet au modèle…");
+  $("envoyer").disabled = true;
+  const debut = performance.now();
+  try {
+    const r = await appel("POST", "/api/message", JSON.stringify({ message: texte }));
+    const brut = await r.text(); let d = {}; try { d = JSON.parse(brut); } catch (x) {}
+    attente.remove();
+    const duree = ((performance.now() - debut) / 1000).toFixed(1) + " s";
+    if (r.ok && d.reponse) bulle("agent", d.reponse, `${d.modele || "modèle"}, ${duree}, par la porte et le bac à sable de ${agent}`);
+    else {
+      const detail = [d.erreur, d.detail].filter(Boolean).join(" : ") || (/^\s*</.test(brut) ? "" : brut.slice(0, 300));
+      const conseil = /répondu 401/.test(detail) ? "clé Mistral refusée : sudo sage cle " + agent + " mistral, puis sudo sage deployer " + agent : sens(r.status, agent);
+      bulle("erreur", `Refusé (${r.status})${detail ? " : " + detail : ""}`, conseil);
+    }
+  } catch (x) {
+    attente.remove();
+    bulle("erreur", "La porte n'a pas répondu.", "vérifier la connexion (tunnel SSH) et sudo sage etat");
+  } finally { $("envoyer").disabled = false; $("message").focus(); }
+});
+$("message").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("form").requestSubmit(); });
+
+$("l-envoyer").addEventListener("click", async () => {
+  const m = $("l-methode").value, c = $("l-chemin").value.trim(), b = $("l-corps").value.trim();
+  const sortie = $("l-resultat");
+  if (!c.startsWith("/")) { sortie.textContent = "Le chemin commence par / (ex. /api/sante)."; return; }
+  sortie.textContent = "…";
+  try {
+    const r = await appel(m, c, b && m !== "GET" ? b : undefined);
+    const t = await r.text();
+    const s2 = sens(r.status, $("agent").value.trim());
+    sortie.textContent = `${r.status} ${r.statusText}${s2 ? " — " + s2 : ""}` + (/^\s*</.test(t) ? "" : `\n\n${t.slice(0, 4000)}`);
+  } catch (x) { sortie.textContent = "La porte n'a pas répondu."; }
+});
+</script>
+</body>
+</html>

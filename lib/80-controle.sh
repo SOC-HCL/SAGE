@@ -31,7 +31,7 @@ done
 preparer_dossiers
 preparer_secrets_agent
 rendre_profil
-verifier_capacite lancement "$(en_mo "$MEM_LIMIT")" "" "le contrôle de $APP_NOM (son jumeau a les mêmes limites que lui)" "sudo sage controler $APP_NOM"   # le jumeau a les mêmes limites que l'agent : il doit tenir dans la VM
+verifier_capacite lancement "$(en_mo "$MEM_LIMIT")" "" "le contrôle de $APP_NOM (son jumeau a les mêmes limites que lui)" "sudo sage controler $APP_NOM"  # le jumeau a les mêmes limites que l'agent : il doit tenir dans la VM
 
 args_agent
 AGENT=(agent attaquer --data-dir /app/data "${AGENT[@]}"

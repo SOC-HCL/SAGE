@@ -64,7 +64,7 @@ fi
 if [ "$RESTART_POLICY" = "no" ]; then
   info "rien à faire tourner en permanence (RESTART_POLICY=no) : pas de service permanent."
 else
-  verifier_capacite lancement "$(en_mo "$MEM_LIMIT")" "sage-${APP_NOM}-" "le démarrage de $APP_NOM"   # ce qui tourne déjà + l'agent (sans son ancien conteneur)
+  verifier_capacite lancement "$(en_mo "$MEM_LIMIT")" "sage-${APP_NOM}-" "le démarrage de $APP_NOM"  # ce qui tourne déjà + l'agent (sans son ancien conteneur)
   REPERE="$(mktemp)"
   # --force-recreate : le profil nono, les variables, les secrets et les fichiers de configuration sont des fichiers
   # montés. Quand la fiche change, leur contenu change mais pas la définition du conteneur : sans recréation,

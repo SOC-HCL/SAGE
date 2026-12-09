@@ -56,7 +56,7 @@ services:
       - ${GENERE}/nono-profile.json:/etc/nono/profile.json:ro
       - ${DONNEES}:/app/data        # seul dossier inscriptible par l'appli
       - ${AUDIT}:/audit             # écrit par nono (hors d'atteinte de l'appli)
-      - ${CLES_DIR}:/run/secrets/sage:ro   # les clés, pour nono seulement
+      - ${CLES_DIR}:/run/secrets/sage:ro  # les clés, pour nono seulement
     restart: ${RESTART_POLICY}
 
   # ------------------------------------------------------------ le jumeau : l'agent infiltré

@@ -25,9 +25,9 @@ N'importe quel agent ou application d'IA, quelle que soit sa technologie, du mom
 # Depuis le PC : copier le zip sur la VM (scp), puis sur la VM :
 sudo apt-get install -y unzip                      # une seule fois
 sudo rm -rf /opt/sage.ancien
-[ -d /opt/sage ] && sudo mv /opt/sage /opt/sage.ancien   # mise à jour : garder l'ancien kit
+[ -d /opt/sage ] && sudo mv /opt/sage /opt/sage.ancien  # mise à jour : garder l'ancien kit
 sudo unzip -q ~/sage.zip -d /opt && rm ~/sage.zip
-sudo bash /opt/sage/sage tout test           # une seule fois, VM neuve ; ensuite (et après une mise à jour) : sudo sage tout
+sudo bash /opt/sage/sage tout test         # une seule fois, VM neuve ; ensuite (et après une mise à jour) : sudo sage tout
 ```
 
 Ensuite, la commande est disponible partout : `sudo sage <action>` (voir `sudo sage aide`).
@@ -42,7 +42,7 @@ Pour enlever SAGE de la VM (repartir propre) : `sudo sage desinstaller` (sauvega
 
 ```bash
 sudo sage ajouter ~/mon-agent.yaml --image ~/mon-agent.tar --empreinte <sha256 donné par le fournisseur>
-sudo sage lancer mon-agent                  # agent « à la demande » : le lancer une fois dans son bac à sable
+sudo sage lancer mon-agent                 # agent « à la demande » : le lancer une fois dans son bac à sable
 ```
 
 `ajouter` vérifie la fiche et l'empreinte, charge l'image, génère les réglages, dépose les clés (clé de démo en mode test), déploie et lance le contrôle : à la fin, « LE BAC À SABLE TIENT ».
@@ -172,11 +172,11 @@ Personne ne joint le bac à sable directement : tous les appels passent par la *
 `Authorization: Bearer <clé d'accès>`. Sans clé ou mauvaise clé : 401 ; méthode non déclarée : 403 ; chemin non déclaré : 404.
 
 ```bash
-sudo sage acces assistant-cr                   # adresse, actions et clé d'accès à donner à l'appelant
-sudo sage acces assistant-cr --nouvelle-cle    # changer la clé d'accès
-sudo sage certificat ~/sage.crt ~/sage.key       # certificat des HCL (sinon : auto-signé)
+sudo sage acces assistant-cr                  # adresse, actions et clé d'accès à donner à l'appelant
+sudo sage acces assistant-cr --nouvelle-cle   # changer la clé d'accès
+sudo sage certificat ~/sage.crt ~/sage.key    # certificat des HCL (sinon : auto-signé)
 sudo docker ps                                # les conteneurs qui tournent : bacs à sable sage-…, porte sage-porte
-sudo docker logs sage-porte                    # tous les appels reçus par la porte
+sudo docker logs sage-porte                   # tous les appels reçus par la porte
 ```
 
 ## Les actions (détail : `sudo sage aide <action>`)

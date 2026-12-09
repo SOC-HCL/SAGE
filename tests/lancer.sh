@@ -26,6 +26,9 @@ for f in "$KIT"/page/exemples/*.yaml; do
 done
 echo "   $(ls "$KIT"/page/exemples/*.yaml | wc -l) exemples vérifiés"
 
+etape "Comparaison des fiches (ce qui s'élargit est toujours vu)"
+python3 "$ICI/comparer.test.py"; compter $?
+
 etape "Règles de la page (node)"
 if command -v node >/dev/null; then
   for t in "$ICI"/*.test.js; do node "$t"; compter $?; done

@@ -6,6 +6,7 @@ Usage :
   fiche.py env <fiche.yaml> <réseau> <fichier> [<dossier des fichiers>]
                                                  écrit le .env généré (réseau choisi par le kit) et, s'il y en a,
                                                  le contenu des fichiers de configuration de l'agent
+  fiche.py comparer <fiche en place> <nouvelle>  ce qui change : E|élargissement, R|resserrement, A|autre
 
 Étape 1 (26/11) : une image, une commande, des ressources et UN flux vers le LLM (clé API cachée
 par nono). Étape 2a (27/11) : les « actions » du flux (MÉTHODE /chemin) limitent les appels permis.
@@ -548,6 +549,125 @@ def env(data, reseau):
     return "\n".join(lignes) + "\n"
 
 
+def comparer(avant, apres):
+    """Ce qui change d'une fiche à la suivante, pour « sage ajouter » sur un agent déjà en place.
+    Renvoie (élargissements, resserrements, autres) : listes de phrases. Un élargissement donne à l'agent
+    quelque chose qu'il n'avait pas (nouveau code, nouvelle sortie, nouvelle action, plus de ressources,
+    nouveau comportement…) : il doit être confirmé par le SOC avant d'être appliqué."""
+    E, R, A = [], [], []
+
+    def t(d, k):
+        v = d.get(k)
+        return "" if v is None else str(v).strip()
+
+    def oui(d, k):
+        return t(d, k).lower() == "oui"
+
+    if t(avant, "image") != t(apres, "image"):
+        E.append(f"image : {t(avant, 'image')} → {t(apres, 'image')} (nouveau code)")
+    elif t(avant, "version") != t(apres, "version"):
+        E.append(f"version : {t(avant, 'version')} → {t(apres, 'version')} (nouveau code)")
+    if t(avant, "commande") != t(apres, "commande"):
+        E.append(f"commande : {t(avant, 'commande')} → {t(apres, 'commande')}")
+    if oui(avant, "permanent") != oui(apres, "permanent"):
+        (E if oui(apres, "permanent") else R).append(
+            f"permanent : {t(avant, 'permanent') or 'non'} → {t(apres, 'permanent') or 'non'}")
+
+    ra, rb = avant.get("ressources") or {}, apres.get("ressources") or {}
+    for k, quoi, conv in (("memoire", "mémoire", en_mo), ("tmp", "/tmp", en_mo),
+                          ("cpu", "CPU", float), ("processus", "processus", int)):
+        va, vb = conv(t(ra, k)), conv(t(rb, k))
+        if va != vb:
+            (E if vb > va else R).append(f"{quoi} : {t(ra, k)} → {t(rb, k)}")
+
+    def flux(d, entrant):
+        return {str(f.get("nom")).strip(): f for f in d.get("flux") or [] if ("entrant" in f) == entrant}
+
+    def hote(f):
+        return urlsplit(str(f.get("vers"))).hostname or ""
+
+    fa, fb = flux(avant, False), flux(apres, False)
+    for n in fb:
+        if n not in fa:
+            E.append(f"nouvelle sortie {n} : vers {hote(fb[n])} ({', '.join(actions_de(fb[n]))})")
+    for n in fa:
+        if n not in fb:
+            R.append(f"sortie {n} retirée (vers {hote(fa[n])})")
+    for n in fb:
+        if n in fa:
+            if hote(fa[n]) != hote(fb[n]):
+                E.append(f"sortie {n} : destination {hote(fa[n])} → {hote(fb[n])}")
+            if t(fa[n], "variable") != t(fb[n], "variable"):
+                A.append(f"sortie {n} : variable de la clé {t(fa[n], 'variable')} → {t(fb[n], 'variable')}")
+            aa, ab = actions_de(fa[n]), actions_de(fb[n])
+            E += [f"sortie {n} : nouvelle action {x}" for x in ab if x not in aa]
+            R += [f"sortie {n} : action {x} retirée" for x in aa if x not in ab]
+
+    ea, eb = flux(avant, True), flux(apres, True)
+    ea = next(iter(ea.values()), None)
+    eb = next(iter(eb.values()), None)
+    if eb and not ea:
+        E.append(f"devient interrogé (porte d'entrée) : {', '.join(actions_de(eb)) or 'tous les chemins'}")
+    elif ea and not eb:
+        R.append("n'est plus interrogé (retiré de la porte d'entrée)")
+    elif ea and eb:
+        if t(ea, "entrant") != t(eb, "entrant"):
+            A.append(f"port d'écoute : {t(ea, 'entrant')} → {t(eb, 'entrant')}")
+        aa, ab = actions_de(ea), actions_de(eb)
+        if aa and not ab:
+            E.append("entrée : TOUS les chemins deviennent joignables (plus aucune action déclarée)")
+        else:
+            E += [f"entrée : nouvelle action {x}" for x in ab if x not in aa]
+            R += [f"entrée : action {x} retirée" for x in aa if x not in ab]
+
+    la = [str(c).strip().rstrip("/") for c in avant.get("lecture") or []]
+    lb = [str(c).strip().rstrip("/") for c in apres.get("lecture") or []]
+    E += [f"lecture en plus : {c}" for c in lb if c not in la]
+    R += [f"lecture retirée : {c}" for c in la if c not in lb]
+
+    va, vb = avant.get("variables") or {}, apres.get("variables") or {}
+    for k in vb:
+        if k not in va:
+            E.append(f"nouvelle variable {k} = {texte_valeur(vb[k])}")
+        elif texte_valeur(va[k]) != texte_valeur(vb[k]):
+            E.append(f"variable {k} : {texte_valeur(va[k])} → {texte_valeur(vb[k])}")
+    R += [f"variable {k} retirée" for k in va if k not in vb]
+
+    def secrets(d):
+        return {str(s.get("variable")).strip(): s for s in d.get("secrets") or []}
+    sa, sb = secrets(avant), secrets(apres)
+    for k in sb:
+        if k not in sa:
+            E.append(f"nouveau secret {k}")
+        elif t(sa[k], "porte") != t(sb[k], "porte"):
+            (R if t(sb[k], "porte") in ("", "aucune") else E).append(
+                f"secret {k} : ajouté par la porte {t(sa[k], 'porte') or 'aucune'} → {t(sb[k], 'porte') or 'aucune'}")
+    R += [f"secret {k} retiré" for k in sa if k not in sb]
+
+    def fichiers(d):
+        return {str(x.get("chemin")).strip(): str(x.get("contenu")) for x in d.get("fichiers") or []}
+    xa, xb = fichiers(avant), fichiers(apres)
+    for c in xb:
+        if c not in xa:
+            E.append(f"nouveau fichier de configuration {c}")
+        elif xa[c] != xb[c]:
+            E.append(f"fichier de configuration {c} : contenu modifié")
+    R += [f"fichier de configuration {c} retiré" for c in xa if c not in xb]
+
+    if t(avant, "travail") != t(apres, "travail"):
+        (R if not t(apres, "travail") else E).append(
+            f"dossier de travail : {t(avant, 'travail') or 'aucun'} → {t(apres, 'travail') or 'aucun'}")
+
+    def comp(d, k):
+        v = (d.get("comportements") or {}).get(k)
+        return ("oui" if v else "non") if isinstance(v, bool) else (str(v).strip().lower() if v is not None else "non")
+    for k in COMPORTEMENTS:
+        a, b = comp(avant, k), comp(apres, k)
+        if a != b:
+            (E if b == "oui" else R).append(f"comportement « {k} » : {a} → {b}")
+    return E, R, A
+
+
 def ecrire_fichiers(data, dossier):
     """Écrit le contenu des fichiers de configuration (1, 2, … dans l'ordre de la fiche) dans <dossier>."""
     import os
@@ -562,6 +682,26 @@ def ecrire_fichiers(data, dossier):
 
 
 def main(argv):
+    if len(argv) == 4 and argv[1] == "comparer":
+        # comparer <fiche en place> <nouvelle fiche> : une ligne par changement, « E|… » (élargissement),
+        # « R|… » (resserrement) ou « A|… » (autre). Les deux fiches doivent être conformes et du même agent.
+        try:
+            avant, apres = lire(argv[2]), lire(argv[3])
+        except FicheInvalide as e:
+            print(f"ERREUR : {e}", file=sys.stderr)
+            return 1
+        for d, c in ((avant, argv[2]), (apres, argv[3])):
+            if verifier(d):
+                print(f"ERREUR : {c} : fiche non conforme (sudo python3 /opt/sage/lib/fiche.py verifier {c})", file=sys.stderr)
+                return 1
+        if str(avant["agent"]).strip() != str(apres["agent"]).strip():
+            print("ERREUR : les deux fiches ne décrivent pas le même agent", file=sys.stderr)
+            return 1
+        e, r, a = comparer(avant, apres)
+        for genre, liste in (("E", e), ("R", r), ("A", a)):
+            for x in liste:
+                print(f"{genre}|{x}")
+        return 0
     if len(argv) < 3 or argv[1] not in ("verifier", "env"):
         print(__doc__, file=sys.stderr)
         return 2

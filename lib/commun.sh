@@ -14,13 +14,13 @@ RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # le kit : /opt/sage
 # shellcheck disable=SC2034  # utilisées par les étapes et la commande sage
 RACINE_ATTENDUE="/opt/sage"
 ETC_DIR="/etc/sage"
-CONFIG="${SAGE_CONFIG:-$ETC_DIR/sage.conf}"   # LE fichier de réglages de la VM (SAGE_CONFIG : usage interne de « sage verifier » avant installation)
+CONFIG="${SAGE_CONFIG:-$ETC_DIR/sage.conf}"  # LE fichier de réglages de la VM (SAGE_CONFIG : usage interne de « sage verifier » avant installation)
 APPS_DIR="$ETC_DIR/apps"                # une description par appli : <appli>.env
 SECRETS_DIR="$ETC_DIR/secrets"          # les clés : <appli>/<nom du flux> (une par flux)
-VARLIB_DIR="/var/lib/sage"           # <appli>/data (données), <appli>/genere (profil nono…)
-VARLOG_DIR="/var/log/sage"           # deploiements/, <appli>/audit, <appli>/rapports
+VARLIB_DIR="/var/lib/sage"          # <appli>/data (données), <appli>/genere (profil nono…)
+VARLOG_DIR="/var/log/sage"          # deploiements/, <appli>/audit, <appli>/rapports
 CLE_DEMO="cle-de-demo-non-valide"
-IMAGE_CONTROLE="sage/controle:1"   # l'agent infiltré : une image pour toutes les applis (cage/controle/)
+IMAGE_CONTROLE="sage/controle:1"  # l'agent infiltré : une image pour toutes les applis (cage/controle/)
 export IMAGE_CONTROLE
 # La porte d'entrée (point 2) : UNE par VM, seul chemin pour interroger un agent (flux entrant de sa fiche).
 # shellcheck disable=SC2034  # utilisées par 60-porte.sh et la commande sage

@@ -51,6 +51,10 @@ fi
 install -d -m 711 -o root -g root "$PORTE_DIR"
 install -d -m 700 -o root -g root "$PORTE_DIR/cles"
 install -d -m 755 "$PORTE_GENERE"
+# Page de test (https://<VM>:<PORTE_PORT>/_sage/tester) : statique, sans clé ni donnée ; copiée hors du kit pour
+# survivre à une mise à jour du kit (/opt/sage remplacé) sans redémarrer la porte
+install -d -m 755 "$PORTE_GENERE/page"
+install -m 644 "$RACINE/page/porte-tester.html" "$PORTE_GENERE/page/tester.html"
 
 # --- Certificat (auto-signé si absent ; en prod, déposer cert.pem et cle.pem fournis par les HCL)
 install -d -m 500 -o "$U" -g "$U" "$PORTE_DIR/tls"
@@ -135,13 +139,25 @@ EOF
       proxy_send_timeout 300s;
       rewrite ^/$nom(/.*)\$ \$1 break;
       proxy_pass http://$ip:$port;
-      add_header X-SAGE-Amont \$upstream_status always;   # présent seulement si l'agent a répondu (contrôle)
+      add_header X-SAGE-Amont \$upstream_status always;  # présent seulement si l'agent a répondu (contrôle)
     }
 EOF
     done
     unset METH
   done
   cat <<'EOF'
+    # --- Page de test : statique, ne contient ni clé ni donnée ; ses appels repassent par les contrôles ci-dessus
+    location = /_sage/tester {
+      set $sage_agent "_tester";
+      limit_except GET { deny all; }
+      default_type "text/html";
+      charset utf-8;
+      add_header Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" always;
+      add_header X-Content-Type-Options nosniff always;
+      add_header Referrer-Policy no-referrer always;
+      add_header Cache-Control no-store always;
+      alias /etc/sage-porte-page/tester.html;
+    }
     location / { return 404; }
   }
 }
@@ -166,6 +182,7 @@ EOF
   echo "    volumes:"
   echo "      - $CONF:/etc/nginx/nginx.conf:ro"
   echo "      - $PORTE_DIR/tls:/etc/sage-porte:ro"
+  echo "      - $PORTE_GENERE/page:/etc/sage-porte-page:ro"
   echo "    networks:"
   for l in "${AGENTS[@]}"; do
     IFS='|' read -r _ reseau _ ipp _ _ _ <<< "$l"
@@ -192,16 +209,44 @@ branchee() {   # la porte tourne et est bien branchée sur le réseau de chaque 
   local res l r; res="$(docker inspect -f '{{json .NetworkSettings.Networks}}' sage-porte 2>/dev/null)"
   for l in "${AGENTS[@]}"; do IFS='|' read -r _ r _ _ _ _ _ <<< "$l"; grep -qF "\"$r\"" <<<"$res" || return 1; done
 }
-if cmp -s "$CONF.essai" "$CONF" && cmp -s "$COMPOSE_PORTE.nouveau" "$COMPOSE_PORTE" && branchee; then
-  rm -f "$CONF.essai" "$COMPOSE_PORTE.nouveau"
-  ok "porte d'entrée inchangée : pas redémarrée"
-else
+# Hors réseaux, le conteneur de la porte est-il le même ? (image, port, volumes… : sinon il faut le recréer)
+sans_reseaux() { sed '/^    networks:/,$d' "$1" 2>/dev/null; }
+tourne() { [ "$(docker inspect -f '{{.State.Running}}' sage-porte 2>/dev/null)" = "true" ]; }
+recreer() {
   mv -f "$CONF.essai" "$CONF"
   mv -f "$COMPOSE_PORTE.nouveau" "$COMPOSE_PORTE"
-  # --- (Re)démarrer la porte avec la nouvelle configuration
   docker compose -p "$PROJET" -f "$COMPOSE_PORTE" up -d --force-recreate --remove-orphans >/dev/null 2>&1 \
     || { docker compose -p "$PROJET" -f "$COMPOSE_PORTE" up -d --force-recreate --remove-orphans; erreur "la porte d'entrée ne démarre pas" "voir sa cause : docker logs --tail 20 sage-porte" "$CORR_SYSTEME"; }
   sleep 2
+}
+if cmp -s "$CONF.essai" "$CONF" && cmp -s "$COMPOSE_PORTE.nouveau" "$COMPOSE_PORTE" && branchee; then
+  rm -f "$CONF.essai" "$COMPOSE_PORTE.nouveau"
+  ok "porte d'entrée inchangée : pas redémarrée"
+elif tourne && [ -f "$CONF" ] && [ "$(sans_reseaux "$COMPOSE_PORTE.nouveau")" = "$(sans_reseaux "$COMPOSE_PORTE")" ]; then
+  # Rechargement sans coupure : les réseaux des agents sont branchés ou débranchés à chaud, la nouvelle
+  # configuration est écrite à la place de l'ancienne (même fichier : il est monté dans la porte) et nginx la
+  # relit. Les appels en cours se terminent normalement ; les autres agents ne voient rien.
+  res="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' sage-porte 2>/dev/null)"
+  voulus=" "
+  for l in "${AGENTS[@]}"; do
+    IFS='|' read -r _ r _ ipp _ _ _ <<< "$l"; voulus+="$r "
+    [[ " $res " == *" $r "* ]] || docker network connect --ip "$ipp" "$r" sage-porte \
+      || erreur "la porte d'entrée n'a pas pu rejoindre le réseau $r" "relancer : sudo bash $RACINE/lib/60-porte.sh" "$CORR_SYSTEME"
+  done
+  for r in $res; do
+    [[ "$r" == sage-*_reseau-cage && "$voulus" != *" $r "* ]] && docker network disconnect -f "$r" sage-porte >/dev/null 2>&1 || true
+  done
+  cat "$CONF.essai" > "$CONF"; rm -f "$CONF.essai"
+  mv -f "$COMPOSE_PORTE.nouveau" "$COMPOSE_PORTE"
+  if docker exec sage-porte nginx -s reload >/dev/null 2>&1; then
+    sleep 1
+    ok "porte d'entrée rechargée sans coupure (les autres agents interrogés n'ont rien vu)"
+  else
+    avert "rechargement de la porte impossible : elle est redémarrée (coupure de quelques secondes)"
+    cp -p "$CONF" "$CONF.essai"; cp -p "$COMPOSE_PORTE" "$COMPOSE_PORTE.nouveau"; recreer
+  fi
+else
+  recreer
 fi
 [ "$(docker inspect -f '{{.State.Running}}' sage-porte 2>/dev/null)" = "true" ] \
   || { docker logs --tail 20 sage-porte 2>&1; erreur "la porte d'entrée ne tourne pas (ses dernières lignes sont juste au-dessus)" "$CORR_SYSTEME"; }
