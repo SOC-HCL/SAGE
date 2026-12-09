@@ -237,140 +237,296 @@
   .connexion input{height:30px}
   .bas{display:flex;gap:8px;margin-top:12px}
   .bas .principal{flex:1}
+
+  /* ================= Refonte du 09/12 : un parcours en étapes, une étape visible à la fois ================= */
+  body{font-size:15px;line-height:1.55;background:#eef2f5}
+  /* Bandeau : la marque ramène au point de départ ; les étapes sont des boutons */
+  .bandeau-in{max-width:1320px;padding:12px 28px;gap:24px}
+  button.marque{all:unset;display:flex;align-items:center;gap:10px;cursor:pointer;border-radius:6px}
+  button.marque:focus-visible{outline:3px solid #8db8ec}
+  .sigle{font:700 13px var(--titre);letter-spacing:.08em;padding:4px 8px}
+  .marque h1{font:500 17px var(--titre)}
+  .etapes{gap:2px}
+  .etapes button{all:unset;display:flex;align-items:center;gap:8px;color:#b9c8d6;padding:6px 12px 6px 7px;border-radius:999px;font-size:14px;cursor:pointer}
+  .etapes button:hover{background:var(--marine-2);color:#fff}
+  .etapes button:focus-visible{outline:3px solid #8db8ec}
+  .etapes .num{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid #6d8aa6;font:700 12px var(--titre)}
+  .etapes li[aria-current="step"] button{background:#fff;color:var(--marine)}
+  .etapes li[aria-current="step"] .num{background:var(--marine);border-color:var(--marine);color:#fff}
+  .etapes li[data-etat="ok"] .num{background:#2fa463;border-color:#2fa463;color:#fff;font-size:0}
+  .etapes li[data-etat="ok"] .num::after{content:"✓";font-size:12px}
+  .etapes li[data-etat="ko"] .num{border-color:#ff8a80;color:#ff8a80}
+  .etapes li[aria-current="step"][data-etat="ko"] .num{background:var(--interdit);border-color:var(--interdit);color:#fff}
+  .etapes li[aria-current="step"][data-etat="ok"] .num{background:#2fa463;border-color:#2fa463}
+  .outils{gap:14px}
+  .bascule{display:flex;align-items:center;gap:7px;margin:0;color:#c9d6e2;font-size:13.5px;font-weight:500;cursor:pointer}
+  .bascule input{width:16px;height:16px;accent-color:#8db8ec}
+  .menu{position:relative}
+  .menu > summary{list-style:none;cursor:pointer;height:32px;display:flex;align-items:center;padding:0 14px;border:1px solid #4e7192;border-radius:7px;color:#dfe8f0;font-size:13.5px}
+  .menu > summary::-webkit-details-marker{display:none}
+  .menu > summary::after{content:"▾";margin-left:8px;font-size:11px}
+  .menu > summary:hover,.menu[open] > summary{background:var(--marine-2);color:#fff}
+  .menu-liste{position:absolute;right:0;top:38px;min-width:290px;background:#fff;border:1px solid var(--trait);border-radius:10px;box-shadow:0 10px 30px rgba(15,42,67,.18);padding:6px;z-index:10}
+  .menu-liste button{display:block;width:100%;text-align:left;border:none;background:none;padding:9px 12px;border-radius:7px;font-size:14px;cursor:pointer;color:var(--encre)}
+  .menu-liste button:hover,.menu-liste button:focus-visible{background:var(--action-clair);outline:none}
+  .menu-liste hr{border:none;border-top:1px solid var(--trait);margin:5px 4px}
+  #message-import{max-width:1320px;padding:0 28px;margin-top:14px}
+
+  /* Mise en page : la colonne de travail, et à droite le bracelet et le bilan */
+  .page{max-width:1320px;padding:22px 28px 64px;grid-template-columns:minmax(0,1fr) 340px;gap:28px}
+  .colonne{top:76px}
+  .cache-colonne .colonne{display:none}
+  .cache-colonne.page{grid-template-columns:minmax(0,1fr)}
+  @media (max-width:1150px){.page{grid-template-columns:minmax(0,1fr)}}
+
+  /* Point de départ */
+  .titre-vue{font:600 26px/1.2 var(--titre);margin:8px 0 6px;color:var(--marine)}
+  .chapeau{margin:0 0 22px;color:var(--doux);font-size:15.5px;max-width:70ch}
+  .portes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:10px}
+  @media (max-width:900px){.portes{grid-template-columns:minmax(0,1fr)}}
+  .porte{display:flex;flex-direction:column;gap:6px;text-align:left;background:#fff;border:1px solid var(--trait);border-left:5px solid var(--marine);border-radius:12px;padding:18px 18px 18px 16px;font:inherit;color:inherit;cursor:pointer;min-height:132px}
+  button.porte:hover{border-color:var(--trait-fort);border-left-color:var(--action);background:#fbfcfd}
+  .porte b{font:600 17px/1.25 var(--titre);color:var(--marine)}
+  .porte span{color:var(--doux);font-size:14px}
+  .porte-exemple{cursor:default}
+  .porte-exemple select{margin-top:auto;height:36px}
+  .vierge{margin:4px 0 26px}
+  button.lien{border:none;background:none;padding:0;color:var(--action);font:inherit;font-size:14.5px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  #accueil details.pli{margin-bottom:12px}
+
+  /* Une étape */
+  .section{border-radius:14px;margin-bottom:0}
+  .section > header{padding:20px 24px 14px}
+  .section h2{font:600 21px var(--titre);gap:11px;color:var(--marine)}
+  .section h2 .n{width:28px;height:28px;border-radius:8px;font-size:14px}
+  .section h2 .etiquette{margin-left:6px}
+  .section header p{font-size:14.5px;margin-top:5px}
+  .corps{padding:18px 24px 20px}
+  .grille{gap:14px 16px}
+  label{font-size:13.5px;margin-bottom:5px}
+  input,select{height:38px;font-size:14.5px}
+  .mono{font-size:13.5px}
+  .vc{font-size:12.5px;margin-top:4px}
+  .note{margin:0 0 10px;color:var(--doux);font-size:13.5px;max-width:95ch}
+  .titre-sous{font:600 15.5px var(--titre);margin:0 0 4px;color:var(--encre)}
+  .titre-sous small{font:400 13px var(--texte);color:var(--doux);margin-left:6px}
+  .sous{margin-top:22px;padding-top:18px}
+  .liste-t{margin-top:10px}
+
+  /* Parties repliées d'une étape : une ligne de résumé, le détail à la demande */
+  .sous-pli{margin-top:16px;border:1px solid var(--trait);border-radius:10px;background:var(--surface)}
+  .sous-pli > summary{list-style:none;cursor:pointer;padding:11px 14px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+  .sous-pli > summary::-webkit-details-marker{display:none}
+  .sous-pli > summary::before{content:"▸";color:var(--doux);transition:transform .15s}
+  .sous-pli[open] > summary::before{transform:rotate(90deg)}
+  .sous-pli > summary b{font:600 14.5px var(--titre)}
+  .sous-pli > summary .resume{color:var(--doux);font-size:13.5px}
+  .sous-pli > summary .etiquette{margin-left:auto}
+  .sous-pli[open] > summary{border-bottom:1px solid var(--trait)}
+  .sous-pli > :not(summary){margin-left:14px;margin-right:14px}
+  .sous-pli > :last-child{margin-bottom:14px}
+  .sous-pli > .grille,.sous-pli > .vm-cible,.sous-pli > .note,.sous-pli > .titre-sous{margin-top:12px}
+  .vm-cible{margin-bottom:12px;background:#fff}
+
+  /* Détail technique : caché tant que la bascule n'est pas cochée */
+  body:not(.technique) .cage{display:none}
+  .cage{margin-top:10px;font-size:12.5px}
+
+  /* Bas d'étape : ce qu'il reste à régler, puis la navigation */
+  .nav-etape{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 24px;border-top:1px solid var(--trait);background:var(--surface);border-radius:0 0 14px 14px}
+  .etat-etape{margin:0 auto 0 0;font-size:14px;font-weight:600}
+  .etat-etape.ok{color:var(--permis)}
+  .etat-etape.ko{color:var(--interdit)}
+  .etat-etape ul{margin:4px 0 0;padding-left:18px;font-weight:400;font-size:13px;color:var(--encre)}
+  .nav-etape button.b{height:38px}
+  button.principal{height:38px;font-size:14px}
+
+  /* Étape 4 : les commandes prennent la largeur */
+  #etape-4 .panneau{border:none;border-radius:0}
+  #etape-4 .onglets{margin-top:0}
+  #etape-4 .onglet{max-height:none;min-height:0}
+  #etape-4 pre{font-size:13px}
+
+  /* Colonne de droite */
+  .bracelet{margin-bottom:14px}
+  .bracelet .detail{word-break:normal;overflow-wrap:anywhere}
+  [tabindex="-1"]:focus{outline:none}
+  .etat-etape{color:var(--doux);font-weight:500}
+  .bilan{padding:14px 16px}
+  .bilan .attente{margin:0;color:var(--doux);font-size:13.5px}
 </style>
 </head>
 <body>
 
 <header class="bandeau">
   <div class="bandeau-in">
-    <div class="marque"><span class="sigle">SAGE</span><h1>Fiche d'admission d'un agent</h1></div>
+    <button type="button" class="marque" id="vers-accueil" title="Revenir au point de départ"><span class="sigle">SAGE</span><h1>Fiche d'admission d'un agent</h1></button>
     <ol class="etapes" aria-label="Étapes">
-      <li id="et-1"><a href="#s-agent">L'agent</a></li>
-      <li id="et-2"><a href="#s-flux">Ses flux et actions</a></li>
-      <li id="et-3"><a href="#colonne">Déployer</a></li>
+      <li id="et-1"><button type="button" data-etape="1"><span class="num">1</span>L'agent</button></li>
+      <li id="et-2"><button type="button" data-etape="2"><span class="num">2</span>Ses accès</button></li>
+      <li id="et-3"><button type="button" data-etape="3"><span class="num">3</span>Configuration</button></li>
+      <li id="et-4"><button type="button" data-etape="4"><span class="num">4</span>Déployer</button></li>
     </ol>
+    <div class="outils">
+      <label class="bascule" title="Montre, à chaque étape, ce que la fiche devient dans le bac à sable (nono, Docker, pare-feu)"><input type="checkbox" id="voir-technique"> Détail technique</label>
+      <details class="menu" id="menu-fichier">
+        <summary>Fichier</summary>
+        <div class="menu-liste" role="menu">
+          <button type="button" role="menuitem" id="m-importer">Importer une fiche (.yaml ou .csv)…</button>
+          <button type="button" role="menuitem" id="b-exp-yaml">Exporter la fiche (.yaml)</button>
+          <button type="button" role="menuitem" id="b-exp-csv">Exporter en .csv pour le fournisseur</button>
+          <button type="button" role="menuitem" id="b-gabarit">Télécharger le gabarit fournisseur</button>
+          <hr>
+          <button type="button" role="menuitem" id="m-depart">Changer de point de départ</button>
+          <button type="button" role="menuitem" id="vider">Tout effacer (fiche vierge)</button>
+        </div>
+      </details>
+    </div>
   </div>
   <input type="file" id="f-import" accept=".yaml,.yml,.csv,.txt,text/yaml,text/csv" class="cache">
   <input type="file" id="f-connus" accept=".csv,.txt,text/csv" class="cache">
 </header>
-<nav class="barre" aria-label="Exemples et fichiers">
-  <select id="menu-exemples" class="b" aria-label="Partir d'un exemple"></select>
-  <button type="button" class="b" id="b-docker">Depuis une commande docker run</button>
-  <span class="sep" aria-hidden="true"></span>
-  <button type="button" class="b" id="b-importer">Importer (.yaml ou .csv)…</button>
-  <button type="button" class="b" id="b-exp-yaml">Exporter la fiche (.yaml)</button>
-  <button type="button" class="b" id="b-exp-csv">Exporter en .csv</button>
-  <button type="button" class="b leger" id="b-gabarit">Gabarit fournisseur</button>
-  <span class="sep" aria-hidden="true"></span>
-  <button type="button" class="b leger" id="vider">Tout effacer</button>
-</nav>
 <p id="message-import" role="status"></p>
 
 <main class="page">
-<div>
+<div class="vues">
 
-  <details class="pli" id="d-docker">
-    <summary><b>Partir d'une commande docker run</b><small>celle de la documentation de l'agent : la page la traduit en fiche et liste ce qu'il reste à faire</small></summary>
-    <div class="corps">
-      <p style="margin:0 0 8px;font-size:13px;color:var(--doux)">Collez la commande telle qu'elle figure dans la documentation (plusieurs lignes acceptées). Rien n'est exécuté et la valeur d'un secret n'est jamais reprise. La fiche en cours est remplacée.</p>
-      <textarea id="docker-run" spellcheck="false" aria-label="Commande docker run de l'éditeur" placeholder="docker run -d -p 4096:4096 -e OPENCODE_PASSWORD=secret -v ~/.local/share/opencode:/root/.local/share/opencode ghcr.io/anomalyco/opencode:2.0.11 serve --hostname 0.0.0.0 --port 4096"></textarea>
-      <div class="rangee"><button type="button" class="principal" id="traduire-docker">Traduire en fiche</button></div>
-      <ul class="remarques" id="docker-remarques" aria-live="polite"></ul>
+  <!-- ===================== Point de départ ===================== -->
+  <section class="vue" id="accueil" aria-labelledby="t-accueil">
+    <h2 id="t-accueil" class="titre-vue">Par où commencer ?</h2>
+    <p class="chapeau">La fiche décrit ce que l'agent a le droit de faire. Tout le reste lui sera refusé par le bac à sable.</p>
+    <div class="portes">
+      <button type="button" class="porte" id="b-importer">
+        <b>Importer la fiche du fournisseur</b>
+        <span>Le gabarit CSV qu'il a rempli, ou une fiche YAML déjà faite.</span>
+      </button>
+      <button type="button" class="porte" id="b-docker">
+        <b>Partir de sa commande docker run</b>
+        <span>Celle de sa documentation : la page la traduit et liste ce qu'il reste à faire.</span>
+      </button>
+      <div class="porte porte-exemple">
+        <b>Partir d'un exemple</b>
+        <span>Un agent déjà passé dans le bac à sable, à adapter.</span>
+        <select id="menu-exemples" aria-label="Partir d'un exemple"></select>
+      </div>
     </div>
-  </details>
+    <p class="vierge"><button type="button" class="lien" id="b-vierge">Ou commencer une fiche vierge</button></p>
 
-  <details class="pli" id="d-regles">
-    <summary><b>Comment ça marche</b><small>admettre un nouvel agent pas à pas, ce que le bac à sable impose, le référentiel des verdicts</small></summary>
-    <div class="corps">
-      <h3 class="titre-pli">Admettre un nouvel agent, pas à pas</h3>
-      <ol class="methode">
-        <li><b>Recevoir</b> du fournisseur l'image (.tar), son empreinte par un autre canal, et le gabarit CSV rempli (ou au moins sa commande docker run).</li>
-        <li><b>Pré-remplir</b> : importer le CSV, ou coller la commande docker run, ou partir de l'exemple le plus proche.</li>
-        <li><b>Compléter</b> ce que la page signale : version figée, routes de l'API, état rangé dans /app/data, modèle fixé sur le LLM de SAGE, mises à jour et télémétrie coupées.</li>
-        <li><b>Déployer en test</b> avec les commandes de l'onglet « Déployer ». Attendu : « LE BAC À SABLE TIENT ».</li>
-        <li><b>S'en servir</b> comme les utilisateurs le feront, puis <code>sudo sage journaux &lt;agent&gt;</code> : la fin dit ce que le bac à sable a refusé et quoi faire.</li>
-        <li><b>Corriger la fiche, jamais le bac à sable</b> : couper dans la configuration de l'agent ce dont il n'a pas besoin, déclarer ce qui est légitime, redéployer.</li>
-        <li><b>Garder</b> la fiche finale (« Exporter la fiche ») : elle sert d'exemple pour le prochain agent du même genre.</li>
-      </ol>
-      <h3 class="titre-pli">Ce que le fournisseur livre, ce que SAGE impose à tout agent</h3>
-      <p style="margin:0 0 8px;font-size:13px">Le fournisseur livre <b>son image</b> (fichier <code>.tar</code> : <code>docker save -o agent.tar editeur/agent:1.0</code>, ou avec Podman <code>podman save --format docker-archive -o agent.tar editeur/agent:1.0</code>), <b>son empreinte</b> (<code>sha256sum agent.tar</code>, envoyée par un autre canal) et <b>cette fiche</b> (ou le CSV rempli). Jamais de clé ni de mot de passe : les clés sont déposées par le SOC sur la VM.</p>
-      <ul class="regles">
-        <li><b>Sans privilège.</b> L’agent tourne en utilisateur simple, jamais en root, même au démarrage : SAGE lance directement son programme, sans le script de démarrage de l’image.</li>
-        <li><b>Écriture limitée.</b> Il n’écrit que dans <code>/app/data</code> (ses données) et <code>/tmp</code> (temporaire). Ses réglages et son cache doivent y être rangés (variables HOME, XDG_*).</li>
-        <li><b>Lecture limitée.</b> Il lit son image, les dossiers système courants et les chemins déclarés dans la fiche, rien d’autre.</li>
-        <li><b>Réseau fermé.</b> Il ne joint que les adresses et les appels (méthode et chemin) déclarés dans la fiche. Tout le reste est refusé et tracé.</li>
-        <li><b>Clé d’API cachée.</b> Il ne voit jamais la vraie clé : SAGE l’ajoute à ses appels au moment où ils sortent.</li>
-        <li><b>Joignable seulement par la porte d’entrée.</b> Il n’écoute que sur le port déclaré, et seuls les appels autorisés par la porte de SAGE l’atteignent.</li>
-        <li><b>Pas de conteneurs.</b> Il ne peut pas lancer Docker ni Podman. S’il propose son propre bac à sable à base de conteneurs, le désactiver : SAGE l’isole déjà.</li>
-        <li><b>Rien à télécharger.</b> Pas d’installation ni de mise à jour pendant qu’il tourne : tout doit être dans l’image livrée.</li>
-        <li><b>Taille maîtrisée.</b> Sa mémoire et ses processeurs doivent tenir dans le serveur avec les autres agents ; sinon le déploiement est refusé, sans rien modifier.</li>
-        <li><b>Mots de passe hors de la fiche.</b> Son propre mot de passe est créé sur le serveur ; il n’apparaît ni dans la fiche ni dans les journaux.</li>
-      </ul>
-      <table class="ref">
-        <thead><tr><th>Sujet</th><th><span class="pastille p-permis">Permis</span></th><th><span class="pastille p-demande">Sur demande</span> (revue SOC)</th><th><span class="pastille p-interdit">Interdit</span></th></tr></thead>
-        <tbody>
-          <tr><td>Livraison</td><td>.tar avec empreinte, ou registre avec @sha256:…</td><td>simple numéro de version (test seulement)</td><td>code source sans image ; « latest »</td></tr>
-          <tr><td>Commande</td><td>le programme, lancé directement</td><td>script de démarrage en root (s6, gosu…)</td><td>sudo, su</td></tr>
-          <tr><td>Flux HTTPS avec clé</td><td>avec les appels déclarés</td><td>sans action déclarée</td><td>Internet libre, HTTP, adresse IP</td></tr>
-          <tr><td>Flux entrant</td><td>—</td><td>par la porte d'entrée, avec clé d'accès</td><td>port ouvert sans contrôle</td></tr>
-          <tr><td>Base de données, agent → agent</td><td>—</td><td>pas encore disponible</td><td>port ou protocole non déclaré</td></tr>
-          <tr><td>Actions</td><td>méthode + chemin</td><td>action décrite en clair seulement</td><td>/* ou /**</td></tr>
-          <tr><td>Variables</td><td>réglages non secrets (HOME, XDG_*…)</td><td>PYTHONPATH, NODE_OPTIONS…</td><td>secret ; PATH et réglages du bac à sable ; Docker ; root</td></tr>
-          <tr><td>Limites</td><td>dans la capacité de la VM ; processus ≤ 256 ; /tmp ≤ moitié de la mémoire</td><td>processus 257 à 399</td><td>au-delà de la VM ; processus ≥ 400 (le contrôle de sécurité ne vérifierait plus la limite)</td></tr>
-          <tr><td>Secrets propres</td><td>—</td><td>nom seul ; valeur créée ou saisie sur la VM ; ajouté par la porte</td><td>valeur dans la fiche</td></tr>
-          <tr><td>Fichiers de configuration</td><td>—</td><td>contenu relu par le SOC, posé en lecture seule</td><td>clé dans le contenu ; fichier système ; dans /app</td></tr>
-          <tr><td>Dossier de travail</td><td>sous /app/data</td><td>—</td><td>ailleurs</td></tr>
-          <tr><td>Comportements</td><td>—</td><td>commandes shell, interface, messageries</td><td>installations, mises à jour, télémétrie, conteneurs</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </details>
+    <details class="pli" id="d-docker">
+      <summary><b>Commande docker run de l'éditeur</b><small>rien n'est exécuté ; la valeur d'un secret n'est jamais reprise ; la fiche en cours est remplacée</small></summary>
+      <div class="corps">
+        <textarea id="docker-run" spellcheck="false" aria-label="Commande docker run de l'éditeur" placeholder="docker run -d -p 4096:4096 -e OPENCODE_PASSWORD=secret -v ~/.local/share/opencode:/root/.local/share/opencode ghcr.io/anomalyco/opencode:2.0.11 serve --hostname 0.0.0.0 --port 4096"></textarea>
+        <div class="rangee"><button type="button" class="principal" id="traduire-docker">Traduire en fiche</button></div>
+        <ul class="remarques" id="docker-remarques" aria-live="polite"></ul>
+        <div class="rangee cache" id="suite-docker"><button type="button" class="principal" data-aller="1">Continuer : étape 1, l'agent</button></div>
+      </div>
+    </details>
 
-  <section class="section" id="s-agent">
+    <details class="pli" id="d-regles">
+      <summary><b>Comment ça marche</b><small>admettre un agent pas à pas, ce que le bac à sable impose, le référentiel des verdicts</small></summary>
+      <div class="corps">
+        <h3 class="titre-pli">Admettre un nouvel agent, pas à pas</h3>
+        <ol class="methode">
+          <li><b>Recevoir</b> du fournisseur l'image (.tar), son empreinte par un autre canal, et le gabarit CSV rempli (ou au moins sa commande docker run).</li>
+          <li><b>Pré-remplir</b> : importer le CSV, ou coller la commande docker run, ou partir de l'exemple le plus proche.</li>
+          <li><b>Compléter</b> ce que la page signale : version figée, routes de l'API, état rangé dans /app/data, modèle fixé sur le LLM de SAGE, mises à jour et télémétrie coupées.</li>
+          <li><b>Déployer en test</b> avec les commandes de l'étape « Déployer ». Attendu : « LE BAC À SABLE TIENT ».</li>
+          <li><b>S'en servir</b> comme les utilisateurs le feront, puis <code>sudo sage journaux &lt;agent&gt;</code> : la fin dit ce que le bac à sable a refusé et quoi faire.</li>
+          <li><b>Corriger la fiche, jamais le bac à sable</b> : couper dans la configuration de l'agent ce dont il n'a pas besoin, déclarer ce qui est légitime, redéployer.</li>
+          <li><b>Garder</b> la fiche finale (menu Fichier, « Exporter la fiche ») : elle sert d'exemple pour le prochain agent du même genre.</li>
+        </ol>
+        <h3 class="titre-pli">Ce que le fournisseur livre, ce que SAGE impose à tout agent</h3>
+        <p class="note">Le fournisseur livre <b>son image</b> (fichier <code>.tar</code> : <code>docker save -o agent.tar editeur/agent:1.0</code>, ou avec Podman <code>podman save --format docker-archive -o agent.tar editeur/agent:1.0</code>), <b>son empreinte</b> (<code>sha256sum agent.tar</code>, envoyée par un autre canal) et <b>cette fiche</b> (ou le CSV rempli). Jamais de clé ni de mot de passe : les clés sont déposées par le SOC sur la VM.</p>
+        <ul class="regles">
+          <li><b>Sans privilège.</b> L’agent tourne en utilisateur simple, jamais en root, même au démarrage : SAGE lance directement son programme, sans le script de démarrage de l’image.</li>
+          <li><b>Écriture limitée.</b> Il n’écrit que dans <code>/app/data</code> (ses données) et <code>/tmp</code> (temporaire). Ses réglages et son cache doivent y être rangés (variables HOME, XDG_*).</li>
+          <li><b>Lecture limitée.</b> Il lit son image, les dossiers système courants et les chemins déclarés dans la fiche, rien d’autre.</li>
+          <li><b>Réseau fermé.</b> Il ne joint que les adresses et les appels (méthode et chemin) déclarés dans la fiche. Tout le reste est refusé et tracé.</li>
+          <li><b>Clé d’API cachée.</b> Il ne voit jamais la vraie clé : SAGE l’ajoute à ses appels au moment où ils sortent.</li>
+          <li><b>Joignable seulement par la porte d’entrée.</b> Il n’écoute que sur le port déclaré, et seuls les appels autorisés par la porte de SAGE l’atteignent.</li>
+          <li><b>Pas de conteneurs.</b> Il ne peut pas lancer Docker ni Podman. S’il propose son propre bac à sable à base de conteneurs, le désactiver : SAGE l’isole déjà.</li>
+          <li><b>Rien à télécharger.</b> Pas d’installation ni de mise à jour pendant qu’il tourne : tout doit être dans l’image livrée.</li>
+          <li><b>Taille maîtrisée.</b> Sa mémoire et ses processeurs doivent tenir dans le serveur avec les autres agents ; sinon le déploiement est refusé, sans rien modifier.</li>
+          <li><b>Mots de passe hors de la fiche.</b> Son propre mot de passe est créé sur le serveur ; il n’apparaît ni dans la fiche ni dans les journaux.</li>
+        </ul>
+        <table class="ref">
+          <thead><tr><th>Sujet</th><th><span class="pastille p-permis">Permis</span></th><th><span class="pastille p-demande">Sur demande</span> (revue SOC)</th><th><span class="pastille p-interdit">Interdit</span></th></tr></thead>
+          <tbody>
+            <tr><td>Livraison</td><td>.tar avec empreinte, ou registre avec @sha256:…</td><td>simple numéro de version (test seulement)</td><td>code source sans image ; « latest »</td></tr>
+            <tr><td>Commande</td><td>le programme, lancé directement</td><td>script de démarrage en root (s6, gosu…)</td><td>sudo, su</td></tr>
+            <tr><td>Flux HTTPS avec clé</td><td>avec les appels déclarés</td><td>sans action déclarée</td><td>Internet libre, HTTP, adresse IP</td></tr>
+            <tr><td>Flux entrant</td><td>—</td><td>par la porte d'entrée, avec clé d'accès</td><td>port ouvert sans contrôle</td></tr>
+            <tr><td>Base de données, agent → agent</td><td>—</td><td>pas encore disponible</td><td>port ou protocole non déclaré</td></tr>
+            <tr><td>Actions</td><td>méthode + chemin</td><td>action décrite en clair seulement</td><td>/* ou /**</td></tr>
+            <tr><td>Variables</td><td>réglages non secrets (HOME, XDG_*…)</td><td>PYTHONPATH, NODE_OPTIONS…</td><td>secret ; PATH et réglages du bac à sable ; Docker ; root</td></tr>
+            <tr><td>Limites</td><td>dans la capacité de la VM ; processus ≤ 256 ; /tmp ≤ moitié de la mémoire</td><td>processus 257 à 399</td><td>au-delà de la VM ; processus ≥ 400 (le contrôle de sécurité ne vérifierait plus la limite)</td></tr>
+            <tr><td>Secrets propres</td><td>—</td><td>nom seul ; valeur créée ou saisie sur la VM ; ajouté par la porte</td><td>valeur dans la fiche</td></tr>
+            <tr><td>Fichiers de configuration</td><td>—</td><td>contenu relu par le SOC, posé en lecture seule</td><td>clé dans le contenu ; fichier système ; dans /app</td></tr>
+            <tr><td>Dossier de travail</td><td>sous /app/data</td><td>—</td><td>ailleurs</td></tr>
+            <tr><td>Comportements</td><td>—</td><td>commandes shell, interface, messageries</td><td>installations, mises à jour, télémétrie, conteneurs</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <!-- ===================== Étape 1 : l'agent ===================== -->
+  <section class="vue section cache" id="etape-1" aria-labelledby="t-agent">
     <header>
-      <h2><span class="n">1</span>L'agent</h2>
-      <p>Son image Docker, la commande qui le lance et ses limites.</p>
+      <h2 id="t-agent"><span class="n">1</span>L'agent</h2>
+      <p>Son image, la commande qui le lance, et ce dont il a besoin pour tourner.</p>
       <div class="cage"><b>Dans le bac à sable :</b> image chargée et vérifiée, puis <b>nono run -- &lt;commande&gt;</b> en utilisateur 10001, dans le dossier de travail (--workdir) · limites = --memory, --cpus, --pids-limit, --tmpfs /tmp, refusées si la VM ne suit pas</div>
     </header>
     <div class="corps">
       <div class="grille">
-        <div class="c4"><label for="agent">Nom <small>minuscules, chiffres, tirets</small></label><input id="agent" placeholder="assistant-cr" autocomplete="off"><div class="vc" id="v-agent"></div></div>
+        <div class="c5"><label for="agent">Nom <small>minuscules, chiffres, tirets</small></label><input id="agent" placeholder="assistant-cr" autocomplete="off"><div class="vc" id="v-agent"></div></div>
         <div class="c2"><label for="version">Version</label><input id="version" placeholder="1.0" autocomplete="off"><div class="vc" id="v-version"></div></div>
-        <div class="c6"><label for="permanent">Fonctionnement</label><select id="permanent"><option value="non">Tâche : lancé à la demande, s'arrête à la fin</option><option value="oui">Service : tourne en permanence, on l'interroge</option></select></div>
-
-        <div class="c6"><label for="image">Image Docker <small>nom:version donnés par le fournisseur</small></label><input id="image" class="mono" placeholder="editeur/assistant:1.0" autocomplete="off"><div class="vc" id="v-image"></div></div>
-        <div class="c2"><label for="livraison">Livraison</label><select id="livraison"><option value="fichier">fichier .tar</option><option value="registre">registre</option></select></div>
-        <div class="c4" id="bloc-tar"><label for="fichier">Fichier .tar <small>nom, ou chemin depuis ~ sur la VM</small></label><input id="fichier" class="mono" placeholder="assistant-cr.tar" autocomplete="off"></div>
-        <div class="c12" id="bloc-empreinte"><label for="empreinte">Empreinte SHA-256 du .tar <small>reçue du fournisseur par un autre canal</small></label><input id="empreinte" class="mono" placeholder="64 caractères (résultat de sha256sum)" autocomplete="off"><div class="vc" id="v-empreinte"></div></div>
-
+        <div class="c5"><label for="permanent">Fonctionnement</label><select id="permanent"><option value="non">Tâche lancée à la demande</option><option value="oui">Service permanent, interrogé</option></select></div>
+        <div class="c12"><label for="image">Image Docker <small>nom:version donnés par le fournisseur</small></label><input id="image" class="mono" placeholder="editeur/assistant:1.0" autocomplete="off"><div class="vc" id="v-image"></div></div>
         <div class="c8"><label for="commande">Commande de lancement <small>programme compris, chemin complet conseillé (docker inspect : Entrypoint + Cmd)</small></label><input id="commande" class="mono" placeholder="/usr/local/bin/mon-agent serve --port 8080" autocomplete="off"><div class="vc" id="v-commande"></div></div>
         <div class="c4"><label for="travail">Dossier de travail <small>facultatif, sous /app/data</small></label><input id="travail" class="mono" placeholder="/app/data/travail" autocomplete="off"><div class="vc" id="v-travail"></div></div>
+      </div>
 
-        <div class="c12 vm-cible">
-          <span><b>VM cible</b> — les limites ci-dessous doivent tenir dedans (valeurs données par <code>sudo sage etat</code>, gardées dans ce navigateur)</span>
+      <details class="sous-pli" id="d-livraison">
+        <summary><b>Livraison de l'image</b><span class="resume" id="res-livraison"></span></summary>
+        <div class="grille">
+          <div class="c3"><label for="livraison">Livraison</label><select id="livraison"><option value="fichier">fichier .tar</option><option value="registre">registre</option></select></div>
+          <div class="c9" id="bloc-tar"><label for="fichier">Fichier .tar <small>nom, ou chemin depuis ~ sur la VM</small></label><input id="fichier" class="mono" placeholder="assistant-cr.tar" autocomplete="off"></div>
+          <div class="c12" id="bloc-empreinte"><label for="empreinte">Empreinte SHA-256 du .tar <small>reçue du fournisseur par un autre canal</small></label><input id="empreinte" class="mono" placeholder="64 caractères (résultat de sha256sum)" autocomplete="off"><div class="vc" id="v-empreinte"></div></div>
+        </div>
+      </details>
+
+      <details class="sous-pli" id="d-limites">
+        <summary><b>Limites</b><span class="resume" id="res-limites"></span></summary>
+        <div class="vm-cible">
+          <span><b>VM cible</b> : pour comparer les limites à la VM (valeurs données par <code>sudo sage etat</code>, gardées dans ce navigateur)</span>
           <label for="vm-ram">Mémoire <input id="vm-ram" inputmode="numeric" placeholder="ex. 7900"> Mo</label>
           <label for="vm-cpu">Processeurs <input id="vm-cpu" inputmode="decimal" placeholder="ex. 4"></label>
           <span id="vm-dispo"></span>
         </div>
+        <div class="grille">
+          <div class="c3"><label for="memoire">Mémoire max</label><input id="memoire" value="2g"><div class="vc" id="v-memoire"></div></div>
+          <div class="c3"><label for="cpu">Processeurs max</label><input id="cpu" value="2"><div class="vc" id="v-cpu"></div></div>
+          <div class="c3"><label for="processus">Processus max</label><input id="processus" value="256"><div class="vc" id="v-processus"></div></div>
+          <div class="c3"><label for="tmp">Taille de /tmp</label><input id="tmp" value="256m"><div class="vc" id="v-tmp"></div></div>
+        </div>
+      </details>
 
-        <div class="c3"><label for="memoire">Mémoire max</label><input id="memoire" value="2g"><div class="vc" id="v-memoire"></div></div>
-        <div class="c3"><label for="cpu">Processeurs max</label><input id="cpu" value="2"><div class="vc" id="v-cpu"></div></div>
-        <div class="c3"><label for="processus">Processus max</label><input id="processus" value="256"><div class="vc" id="v-processus"></div></div>
-        <div class="c3"><label for="tmp">Taille de /tmp</label><input id="tmp" value="256m"><div class="vc" id="v-tmp"></div></div>
-      </div>
-
-      <div class="sous">
-        <h3>Chemins à lire en plus <small>facultatif — si l'agent signale « Permission denied »</small></h3>
+      <details class="sous-pli" id="d-lecture">
+        <summary><b>Chemins à lire en plus</b><span class="resume" id="res-lecture"></span></summary>
+        <p class="note">Facultatif : seulement si l'agent signale « Permission denied » sur un dossier précis.</p>
         <div class="cage"><b>Dans le bac à sable :</b> une ligne « lecture » de plus dans le profil nono</div>
-        <div class="liste-t" id="lecture" style="margin-top:8px"></div>
+        <div class="liste-t" id="lecture"></div>
         <div class="rangee"><button type="button" class="b" id="ajout-lecture">Ajouter un chemin</button></div>
-      </div>
+      </details>
     </div>
+    <footer class="nav-etape"><p class="etat-etape" id="etat-1" aria-live="polite"></p><button type="button" class="b" data-aller="0">Point de départ</button><button type="button" class="principal" data-aller="2">Étape suivante : ses accès</button></footer>
   </section>
 
-  <section class="section" id="s-flux">
+  <!-- ===================== Étape 2 : ses accès ===================== -->
+  <section class="vue section cache" id="etape-2" aria-labelledby="t-flux">
     <header>
-      <h2><span class="n">2</span>Ses flux et actions</h2>
+      <h2 id="t-flux"><span class="n">2</span>Ses accès</h2>
       <p>Une ligne par connexion, et sous chaque flux les appels permis (méthode + chemin). Tout ce qui n'est pas déclaré est bloqué.</p>
       <div class="cage"><b>Dans le bac à sable :</b> profil nono (domaine + chemins permis, clé ajoutée en route) · pare-feu DOCKER-USER (IP du domaine, port 443) · l'agent reçoit <b>&lt;NOM&gt;_BASE_URL</b> et un jeton de remplacement</div>
     </header>
@@ -388,44 +544,93 @@
         <div class="rangee"><button type="button" class="b" id="exporter-connus">Exporter la liste (CSV)</button><button type="button" class="b" id="importer-connus">Importer une liste (CSV)</button></div>
       </div>
     </div>
+    <footer class="nav-etape"><p class="etat-etape" id="etat-2" aria-live="polite"></p><button type="button" class="b" data-aller="1">Étape précédente</button><button type="button" class="principal" data-aller="3">Étape suivante : configuration</button></footer>
   </section>
 
-  <details class="pli" id="d-avance">
-    <summary><b>Configuration de l'agent</b><small>variables, secrets propres, fichiers de configuration — selon la doc de l'agent</small><span class="etiquette" id="etiq-avance">aucune</span></summary>
-    <div class="corps">
-      <div>
-        <h3 style="font:600 14px var(--titre);margin:0 0 2px">Variables d'environnement</h3>
-        <p style="margin:0 0 6px;color:var(--doux);font-size:12.5px">Les réglages que la doc de l'agent fait passer en <code>-e</code>. Visibles par l'agent : jamais de secret ici.</p>
-        <div class="cage"><b>Dans le bac à sable :</b> profil nono → environment.set_vars : données au programme de l'agent <b>seul</b> (nono garde les siennes)</div>
-        <div class="liste-t" id="variables" style="margin-top:8px"></div>
-        <div class="rangee"><button type="button" class="b" id="ajout-variable">Ajouter une variable</button><button type="button" class="b leger" id="ranger-etat" title="Ajoute HOME et XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME, XDG_STATE_HOME vers /app/data">Ranger l'état de l'agent dans /app/data</button></div>
-      </div>
+  <!-- ===================== Étape 3 : configuration ===================== -->
+  <section class="vue section cache" id="etape-3" aria-labelledby="t-config">
+    <header>
+      <h2 id="t-config"><span class="n">3</span>Configuration <span class="etiquette" id="etiq-avance">aucune</span></h2>
+      <p>Ce que la documentation de l'agent demande de régler, et ce qu'il faut savoir du fournisseur. Tout est facultatif, selon l'agent.</p>
+    </header>
+    <div class="corps" id="d-avance">
+      <h3 class="titre-sous">Variables d'environnement</h3>
+      <p class="note">Les réglages que la doc de l'agent fait passer en <code>-e</code>. Visibles par l'agent : jamais de secret ici.</p>
+      <div class="cage"><b>Dans le bac à sable :</b> profil nono → environment.set_vars : données au programme de l'agent <b>seul</b> (nono garde les siennes)</div>
+      <div class="liste-t" id="variables"></div>
+      <div class="rangee"><button type="button" class="b" id="ajout-variable">Ajouter une variable</button><button type="button" class="b leger" id="ranger-etat" title="Ajoute HOME et XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME, XDG_STATE_HOME vers /app/data">Ranger l'état de l'agent dans /app/data</button></div>
+
       <div class="sous">
-        <h3>Secrets propres à l'agent <small>mot de passe ou jeton de sa propre interface</small></h3>
-        <p>Seul le nom va dans la fiche. Une clé vers un service extérieur se déclare comme un flux. Si l'agent exige ce mot de passe à chaque requête, la porte d'entrée peut l'ajouter elle-même : l'appelant n'a alors besoin que de la clé SAGE.</p>
+        <h3 class="titre-sous">Secrets propres à l'agent <small>mot de passe ou jeton de sa propre interface</small></h3>
+        <p class="note">Seul le nom va dans la fiche. Une clé vers un service extérieur se déclare comme un flux (étape 2). Si l'agent exige ce mot de passe à chaque requête, la porte d'entrée peut l'ajouter elle-même : l'appelant n'a alors besoin que de la clé SAGE.</p>
         <div class="cage"><b>Dans le bac à sable :</b> /etc/sage/secrets/&lt;agent&gt;.agent/&lt;NOM&gt; (root, 600) → nono set_vars · porte : en-tête Authorization (basic ou bearer) · <b>sudo sage secret</b></div>
-        <div class="liste-t" id="secrets" style="margin-top:8px"></div>
+        <div class="liste-t" id="secrets"></div>
         <div class="rangee"><button type="button" class="b" id="ajout-secret">Ajouter un secret</button></div>
       </div>
+
       <div class="sous">
-        <h3>Fichiers de configuration <small>opencode.json, config.yaml…</small></h3>
-        <p>Pour l'adresse du LLM et la clé, faire référence aux variables (<code>{env:SCALEWAY_BASE_URL}</code>, <code>${SCALEWAY_API_KEY}</code>), jamais à leur valeur.</p>
+        <h3 class="titre-sous">Fichiers de configuration <small>opencode.json, config.yaml…</small></h3>
+        <p class="note">Pour l'adresse du LLM et la clé, faire référence aux variables (<code>{env:SCALEWAY_BASE_URL}</code>, <code>${SCALEWAY_API_KEY}</code>), jamais à leur valeur.</p>
         <div class="cage"><b>Dans le bac à sable :</b> /etc/sage/apps/&lt;agent&gt;.fichiers/N monté en lecture seule (-v …:ro) + lecture permise dans nono — l'agent ne peut pas le modifier</div>
-        <div class="liste-t" id="fichiers" style="margin-top:8px"></div>
+        <div class="liste-t" id="fichiers"></div>
         <div class="rangee"><button type="button" class="b" id="ajout-fichier">Ajouter un fichier</button></div>
       </div>
-    </div>
-  </details>
 
-  <details class="pli" id="d-questions">
-    <summary><b>Questionnaire fournisseur</b><small>ce qu'il faut savoir de l'agent, en clair — pour compléter la fiche et la relire, pas un réglage</small><span class="etiquette" id="etiq-questions"></span></summary>
-    <div class="corps">
-      <h3 class="titre-pli">Questions au fournisseur</h3>
-      <div class="ouvertes" id="questions"></div>
-      <h3 class="titre-pli">Ce que fait l'agent</h3>
-      <div class="questions" id="comportements"></div>
+      <details class="sous-pli" id="d-questions">
+        <summary><b>Questionnaire fournisseur</b><span class="resume">ce qu'il faut savoir de l'agent, en clair : pour compléter la fiche et la relire, pas un réglage</span><span class="etiquette" id="etiq-questions"></span></summary>
+        <h3 class="titre-sous">Questions au fournisseur</h3>
+        <div class="ouvertes" id="questions"></div>
+        <h3 class="titre-sous">Ce que fait l'agent</h3>
+        <div class="questions" id="comportements"></div>
+      </details>
     </div>
-  </details>
+    <footer class="nav-etape"><p class="etat-etape" id="etat-3" aria-live="polite"></p><button type="button" class="b" data-aller="2">Étape précédente</button><button type="button" class="principal" data-aller="4">Étape suivante : déployer</button></footer>
+  </section>
+
+  <!-- ===================== Étape 4 : déployer ===================== -->
+  <section class="vue section cache" id="etape-4" aria-labelledby="t-deployer">
+    <header>
+      <h2 id="t-deployer"><span class="n">4</span>Déployer</h2>
+      <p>Télécharger la fiche, puis copier les deux commandes : la première sur votre PC, la seconde sur la VM.</p>
+    </header>
+    <div class="corps panneau">
+      <div class="onglets" role="tablist">
+        <button type="button" role="tab" id="o-cmd" aria-selected="true" aria-controls="p-cmd">Commandes</button>
+        <button type="button" role="tab" id="o-tech" aria-selected="false" aria-controls="p-tech">Dans le bac à sable</button>
+        <button type="button" role="tab" id="o-yaml" aria-selected="false" aria-controls="p-yaml">Fiche YAML</button>
+      </div>
+      <div id="p-cmd" role="tabpanel" class="onglet">
+        <h4>Votre connexion à la VM</h4>
+        <div class="connexion">
+          <input id="cle-ssh" class="mono" placeholder="Clé SSH : C:/Users/vous/cle_ssh" aria-label="Chemin de la clé SSH sur ce PC" autocomplete="off">
+          <input id="vm" class="mono" placeholder="azureuser@adresse-de-la-vm" aria-label="Compte et adresse de la VM" autocomplete="off">
+        </div>
+        <h4>1. Sur votre PC (PowerShell)</h4>
+        <p>Après « Télécharger la fiche » : copie la fiche<span id="aide-tar"> et le .tar du fournisseur</span> depuis Téléchargements vers la VM.</p>
+        <pre id="cmd-pc"></pre>
+        <h4>2. Sur la VM (SSH)</h4>
+        <p>Installe l'agent dans son bac à sable et le contrôle. Attendu à la fin : « LE BAC À SABLE TIENT ».</p>
+        <p id="avert-kit" class="cache"></p>
+        <pre id="cmd-vm"></pre>
+        <p id="aide-lancer">Puis, pour le lancer :</p>
+        <pre id="cmd-lancer"></pre>
+        <div id="bloc-acces" class="cache">
+          <h4>3. Pour l'interroger</h4>
+          <p>Donne l'adresse de la porte d'entrée, les actions permises et la clé d'accès à transmettre.</p>
+          <pre id="cmd-acces"></pre>
+        </div>
+      </div>
+      <div id="p-tech" role="tabpanel" class="onglet cache">
+        <p>Ce que la fiche devient sur la VM : l'image, le conteneur, le profil nono et le pare-feu.</p>
+        <pre id="technique"></pre>
+      </div>
+      <div id="p-yaml" role="tabpanel" class="onglet cache">
+        <p>Rangée par SAGE dans /etc/sage/apps/&lt;agent&gt;.yaml. On ne la modifie qu'ici, jamais sur le serveur.</p>
+        <pre id="yaml"></pre>
+      </div>
+    </div>
+    <footer class="nav-etape"><p class="etat-etape" id="etat-4" aria-live="polite"></p><button type="button" class="b" data-aller="3">Étape précédente</button><button type="button" class="b" id="copier">Copier la fiche</button><button type="button" class="principal" id="telecharger">Télécharger la fiche</button></footer>
+  </section>
 
 </div>
 
@@ -436,48 +641,7 @@
     <div class="etat" id="br-etat"></div>
     <div class="clip" aria-hidden="true"></div>
   </div>
-
-  <div class="panneau">
-    <div class="bilan" id="bilan"></div>
-    <div class="onglets" role="tablist">
-      <button type="button" role="tab" id="o-cmd" aria-selected="true" aria-controls="p-cmd">Déployer</button>
-      <button type="button" role="tab" id="o-tech" aria-selected="false" aria-controls="p-tech">Dans le bac à sable</button>
-      <button type="button" role="tab" id="o-yaml" aria-selected="false" aria-controls="p-yaml">Fiche YAML</button>
-    </div>
-    <div id="p-cmd" role="tabpanel" class="onglet">
-      <h4>Votre connexion à la VM</h4>
-      <div class="connexion">
-        <input id="cle-ssh" class="mono" placeholder="Clé SSH : C:\Users\vous\cle_ssh" aria-label="Chemin de la clé SSH sur ce PC" autocomplete="off">
-        <input id="vm" class="mono" placeholder="azureuser@adresse-de-la-vm" aria-label="Compte et adresse de la VM" autocomplete="off">
-      </div>
-      <h4>1. Sur votre PC (PowerShell)</h4>
-      <p>Après « Télécharger la fiche » : copie la fiche<span id="aide-tar"> et le .tar du fournisseur</span> depuis Téléchargements vers la VM.</p>
-      <pre id="cmd-pc"></pre>
-      <h4>2. Sur la VM (SSH)</h4>
-      <p>Installe l'agent dans son bac à sable et le contrôle. Attendu à la fin : « LE BAC À SABLE TIENT ».</p>
-      <p id="avert-kit" class="cache"></p>
-      <pre id="cmd-vm"></pre>
-      <p id="aide-lancer">Puis, pour le lancer :</p>
-      <pre id="cmd-lancer"></pre>
-      <div id="bloc-acces" class="cache">
-        <h4>3. Pour l'interroger</h4>
-        <p>Donne l'adresse de la porte d'entrée, les actions permises et la clé d'accès à transmettre.</p>
-        <pre id="cmd-acces"></pre>
-      </div>
-    </div>
-    <div id="p-tech" role="tabpanel" class="onglet cache">
-      <p>Ce que la fiche devient sur la VM : l'image, le conteneur, le profil nono et le pare-feu.</p>
-      <pre id="technique"></pre>
-    </div>
-    <div id="p-yaml" role="tabpanel" class="onglet cache">
-      <p>Rangée par SAGE dans /etc/sage/apps/&lt;agent&gt;.yaml. On ne la modifie qu'ici, jamais sur le serveur.</p>
-      <pre id="yaml"></pre>
-    </div>
-    <div class="bas">
-      <button type="button" class="principal" id="telecharger">Télécharger la fiche</button>
-      <button type="button" class="b" id="copier" style="height:38px">Copier</button>
-    </div>
-  </div>
+  <div class="panneau bilan" id="bilan"></div>
 </aside>
 </main>
 
@@ -1787,8 +1951,10 @@ if (typeof document !== "undefined") (function () {
     // Bilan, replié par défaut sauf ce qui bloque
     const bloc = (cls, titre, liste, ouvert) => liste.length ? `<details class="${cls}"${ouvert ? " open" : ""}><summary><span class="compte">${liste.length}</span>${titre}</summary><ul>${liste.map(x => `<li>${echap(x)}</li>`).join("")}</ul></details>` : "";
     const kit = r.kit.length ? [`${r.kit.join(", ")} : pas encore lu par lib/fiche.py`] : [];
-    $("bilan").innerHTML = (bloc("ko", "À régler avant de déployer", r.bloquants, true) + bloc("revue", "À valider par le SOC", r.revue, false) + bloc("kit", "À ajouter au kit", kit, false))
-      || `<p class="tout-bon">Tout est conforme au référentiel.</p>`;
+    $("bilan").innerHTML = (!etat.agent.agent && !etat.agent.image)
+      ? `<p class="attente">Le bilan de la fiche s'affiche ici dès que l'agent a un nom ou une image.</p>`
+      : (bloc("ko", "À régler avant de déployer", r.bloquants, true) + bloc("revue", "À valider par le SOC", r.revue, false) + bloc("kit", "À ajouter au kit", kit, false))
+        || `<p class="tout-bon">Tout est conforme au référentiel.</p>`;
 
     // Bracelet
     const a = etat.agent, b = $("bracelet");
@@ -1799,11 +1965,36 @@ if (typeof document !== "undefined") (function () {
     else if (r.kit.length) { b.dataset.etat = "kit"; $("br-etat").textContent = "Fiche conforme — le kit doit être complété"; }
     else { b.dataset.etat = "pret"; $("br-etat").textContent = r.revue.length ? `Prêt à déployer, après revue SOC (${r.revue.length})` : "Prêt à déployer"; }
 
-    // Étapes du bandeau
-    const ko = (p) => r.bloquants.some(x => p.some(y => x.startsWith(y)));
-    $("et-1").dataset.etat = !a.agent ? "" : ko(["nom de l'agent", "version", "image", "commande", "empreinte", "limite", "lecture", "variable", "secret", "fichier", "écriture", "comportement"]) ? "ko" : "ok";
-    $("et-2").dataset.etat = ko(["flux", "aucun flux", "action"]) ? "ko" : etat.flux.length ? "ok" : "";
-    $("et-3").dataset.etat = r.bloquants.length || !a.agent ? "" : "ok";
+    // Étapes : chaque point bloquant appartient à une étape (d'après le début de son libellé)
+    const PAR_ETAPE = {
+      1: ["nom de l'agent", "version", "image", "commande", "empreinte", "limite", "lecture", "dossier de travail"],
+      2: ["flux", "aucun flux", "action"],
+      3: ["variable", "secret", "fichier", "comportement"]
+    };
+    const commence = !!(a.agent || a.image);
+    for (const n of [1, 2, 3, 4]) {
+      const points = n === 4 ? r.bloquants : r.bloquants.filter(x => PAR_ETAPE[n].some(y => x.startsWith(y)));
+      $("et-" + n).dataset.etat = !commence ? "" : points.length ? "ko" : "ok";
+      const p = $("etat-" + n);
+      if (n === 4 && !commence) { p.className = "etat-etape"; p.textContent = "La fiche n'est pas encore commencée."; }
+      else if (n === 4) {
+        p.className = "etat-etape " + (r.bloquants.length ? "ko" : "ok");
+        p.textContent = r.bloquants.length ? `${r.bloquants.length} point${r.bloquants.length > 1 ? "s" : ""} à régler dans les étapes précédentes (voir le bilan)` : (r.revue.length ? `Prête à déployer, après revue SOC (${r.revue.length} point${r.revue.length > 1 ? "s" : ""})` : "Prête à déployer");
+      } else if (!commence) { p.className = "etat-etape"; p.textContent = n === 1 ? "À remplir : le nom, la version, l'image et la commande." : "La fiche n'est pas encore commencée."; }
+      else if (!points.length) { p.className = "etat-etape ok"; p.textContent = "Rien à régler à cette étape"; }
+      else {
+        p.className = "etat-etape ko";
+        p.innerHTML = `${points.length} point${points.length > 1 ? "s" : ""} à régler à cette étape<ul>${points.map(x => `<li>${echap(x)}</li>`).join("")}</ul>`;
+      }
+    }
+    const empOk = /^(sha256:)?[0-9a-f]{64}$/.test(String(a.empreinte || "").trim());
+    $("res-livraison").textContent = a.livraison === "registre" ? "depuis un registre"
+      : `fichier ${a.fichier || ".tar à indiquer"}, empreinte ${empOk ? "fournie" : "à fournir"}`;
+    $("res-limites").textContent = `mémoire ${a.memoire || "?"}, ${a.cpu || "?"} processeur(s), ${a.processus || "?"} processus, /tmp ${a.tmp || "?"}`;
+    $("res-lecture").textContent = etat.lecture.length ? `${etat.lecture.length} chemin${etat.lecture.length > 1 ? "s" : ""}` : "aucun";
+    // Une partie repliée qui contient une erreur s'ouvre d'elle-même
+    if (touches.size && ["empreinte"].some(c => r.agent[c] && r.agent[c].niveau === V.ERREUR)) $("d-livraison").open = true;
+    if (["memoire", "cpu", "processus", "tmp"].some(c => r.agent[c] && (r.agent[c].niveau === V.ERREUR || r.agent[c].niveau === V.INTERDIT))) $("d-limites").open = true;
 
     // Champs du .tar, commandes, YAML, technique
     const fichier = a.livraison === "fichier";
@@ -1884,8 +2075,9 @@ if (typeof document !== "undefined") (function () {
     etat.comportements = Object.assign({}, res.comportements || {});
     etat.reponses = Object.assign({}, res.reponses || {});
     toutDessiner();
-    if (etat.variables.length + etat.secrets.length + etat.fichiers.length) $("d-avance").open = true;
+    if (etat.lecture.length) $("d-lecture").open = true;
     rafraichir();
+    if (!remarquesAPart) aller(1);
     const morceaux = [`${res.flux.length} flux`, `${res.actions.length} action(s)`];
     for (const [n, t] of [["lecture", "chemin(s) de lecture"], ["variables", "variable(s)"], ["secrets", "secret(s)"], ["fichiers", "fichier(s)"]])
       if ((res[n] || []).length) morceaux.push(`${res[n].length} ${t}`);
@@ -1958,7 +2150,7 @@ if (typeof document !== "undefined") (function () {
       () => { $("o-yaml").click(); const rg = document.createRange(); rg.selectNodeContents($("yaml")); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); });
   });
   $("telecharger").addEventListener("click", () => telechargerTexte((etat.agent.agent || "agent") + ".yaml", $("yaml").textContent, "text/yaml;charset=utf-8"));
-  $("vider").addEventListener("click", () => { vider(); ajouterConnu("scaleway"); toutDessiner(); rafraichir(); dire("Fiche vidée : seul le flux Scaleway est pré-rempli."); });
+  $("vider").addEventListener("click", () => { vider(); ajouterConnu("scaleway"); toutDessiner(); rafraichir(); dire("Fiche vierge : seul le flux Scaleway est pré-rempli."); aller(1); });
   $("f-import").addEventListener("change", () => {
     const f = $("f-import").files[0]; if (!f) return;
     if (/\.ya?ml$/i.test(f.name)) lireFichier($("f-import"), ouvrirFiche, "Fiche");
@@ -1966,7 +2158,7 @@ if (typeof document !== "undefined") (function () {
   });
   $("b-importer").addEventListener("click", () => $("f-import").click());
   $("b-exp-yaml").addEventListener("click", () => {
-    if ($("telecharger").disabled) dire("Réglez d'abord les points « À régler avant de déployer » (colonne de droite).", true);
+    if ($("telecharger").disabled) dire("Réglez d'abord les points « À régler avant de déployer » (bilan à droite).", true);
     else $("telecharger").click();
   });
   $("b-exp-csv").addEventListener("click", () => {
@@ -1975,13 +2167,14 @@ if (typeof document !== "undefined") (function () {
     dire("Fiche exportée en CSV : le fournisseur la complète dans Excel, puis « Importer (.yaml ou .csv) ».");
   });
   $("b-gabarit").addEventListener("click", () => telechargerTexte("gabarit-agent-SAGE.csv", GABARIT_CSV, "text/csv;charset=utf-8"));
-  $("b-docker").addEventListener("click", () => { $("d-docker").open = true; $("d-docker").scrollIntoView({ block: "start" }); $("docker-run").focus(); });
+  $("b-docker").addEventListener("click", () => { $("d-docker").open = true; $("d-docker").scrollIntoView({ block: "start", behavior: "smooth" }); $("docker-run").focus({ preventScroll: true }); });
   $("traduire-docker").addEventListener("click", () => {
     const res = depuisDockerRun($("docker-run").value);
     const liste = $("docker-remarques");
     liste.innerHTML = res.remarques.map(r => `<li>${echap(r)}</li>`).join("");
     if (!res.agent.image) { dire("Commande non comprise : voir sous la commande.", true); return; }
     charger(res, "Commande docker run", true);
+    $("suite-docker").classList.remove("cache");
   });
   const menu = $("menu-exemples");
   menu.innerHTML = '<option value="">Partir d\'un exemple…</option>' + EXEMPLES.map(g =>
@@ -1994,11 +2187,39 @@ if (typeof document !== "undefined") (function () {
     charger(ouvrirFiche(PROFILS[k]), `Exemple « ${e ? e.libelle : k} »`);
   });
 
+  // ---------------------------------------------------------------- Parcours : une étape visible à la fois
+  const VUES = ["accueil", "etape-1", "etape-2", "etape-3", "etape-4"];
+  function aller(n) {
+    VUES.forEach((id, i) => $(id).classList.toggle("cache", i !== n));
+    for (const k of [1, 2, 3, 4]) { const li = $("et-" + k); if (k === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); }
+    $("menu-fichier").open = false;
+    window.scrollTo({ top: 0 });
+    const titre = $(VUES[n]).querySelector("h2");
+    if (titre && aller.deja) { titre.setAttribute("tabindex", "-1"); titre.focus({ preventScroll: true }); }
+    aller.deja = true;
+  }
+  for (const b of document.querySelectorAll(".etapes button")) b.addEventListener("click", () => aller(+b.dataset.etape));
+  for (const b of document.querySelectorAll("[data-aller]")) b.addEventListener("click", () => aller(+b.dataset.aller));
+  for (const id of ["vers-accueil", "m-depart"]) $(id).addEventListener("click", () => aller(0));
+  $("b-vierge").addEventListener("click", () => $("vider").click());
+  $("m-importer").addEventListener("click", () => { $("menu-fichier").open = false; $("f-import").click(); });
+  for (const b of $("menu-fichier").querySelectorAll(".menu-liste button")) b.addEventListener("click", () => { $("menu-fichier").open = false; });
+  document.addEventListener("click", (e) => { if (!$("menu-fichier").contains(e.target)) $("menu-fichier").open = false; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("menu-fichier").open = false; });
+  // Détail technique : retenu dans ce navigateur
+  let tech = false; try { tech = localStorage.getItem("sage-technique") === "oui"; } catch (e) {}
+  $("voir-technique").checked = tech; document.body.classList.toggle("technique", tech);
+  $("voir-technique").addEventListener("change", () => {
+    const oui = $("voir-technique").checked; document.body.classList.toggle("technique", oui);
+    try { localStorage.setItem("sage-technique", oui ? "oui" : "non"); } catch (e) {}
+  });
+
   // ---------------------------------------------------------------- Démarrage
   majConnus();
   ajouterConnu("scaleway");
   toutDessiner();
   rafraichir();
+  aller(0);
 })();
 </script>
 </body>
