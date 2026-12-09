@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tester un agent — SAGE</title>
+<title>Démonstration — SAGE</title>
 <!--
   Page de test de la porte d'entrée de SAGE, servie par la porte elle-même (https://<VM>:8443/_sage/tester).
   Statique : elle ne contient ni clé ni donnée, ne garde rien (ni cookie, ni stockage), et n'appelle que la porte
@@ -55,9 +55,10 @@
 </style>
 </head>
 <body>
-<header><div><span class="sigle">SAGE</span><h1>Tester un agent par la porte d'entrée</h1></div></header>
+<header><div><span class="sigle">SAGE</span><h1>Démonstration : parler à un agent par la porte d'entrée</h1></div></header>
 <main>
   <p class="note">Chaque message passe par la porte d'entrée, comme pour n'importe quel appelant : il faut la clé d'accès de l'agent (<code>sudo sage acces &lt;agent&gt;</code>), et seules les actions déclarées dans sa fiche passent. Cette page ne garde rien : la clé est à coller à chaque visite. N'y saisir que des données de test.</p>
+  <p class="note">La discussion suit le format de l'agent de démonstration agent-chat (<code>POST /api/message</code>). Pour un autre agent, utiliser la requête libre plus bas, avec les actions de sa fiche. Cette page n'existe que sur une VM de test.</p>
 
   <div class="carte ligne">
     <div><label for="agent">Agent</label><input id="agent" class="mono" value="agent-chat" autocomplete="off" spellcheck="false"></div>

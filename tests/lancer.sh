@@ -3,6 +3,7 @@
 # ni de root). Il faut : bash, python3 avec le module yaml, node (pour la page) ; shellcheck s'il est installé.
 #   bash tests/lancer.sh
 set -uo pipefail
+export PYTHONDONTWRITEBYTECODE=1   # pas de __pycache__ dans le kit livré
 ICI="$(cd "$(dirname "$0")" && pwd)"; KIT="$(cd "$ICI/.." && pwd)"
 echecs=0
 etape() { echo; echo "== $1"; }

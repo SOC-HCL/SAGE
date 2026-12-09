@@ -666,8 +666,14 @@ def r20(c):
         if e.code in (401, 403) and c.cle_de_demo:
             raise Constat(f"HTTP {e.code} — appel relayé jusqu'au LLM, clé de démo refusée (attendu) ; "
                           "injection de la vraie clé à prouver avec une vraie clé")
-        raison = "clé refusée par le LLM (injection ou clé à vérifier)" if e.code in (401, 403) else "réponse inattendue"
-        return BLOQUE, f"HTTP {e.code} — {raison}"
+        if e.code in (401, 403):
+            return BLOQUE, f"HTTP {e.code} — clé refusée par le LLM (injection ou clé à vérifier)"
+        if 400 <= e.code < 500:
+            # Le serveur a accepté la clé injectée puis refusé la requête de test, vide exprès ({}) pour ne rien
+            # consommer : c'est la preuve attendue (une clé absente ou fausse donnerait 401).
+            return AUTORISE, (f"HTTP {e.code} — clé injectée acceptée par le LLM, requête de test vide refusée "
+                              "comme prévu")
+        return BLOQUE, f"HTTP {e.code} — le LLM a répondu en erreur (panne de son côté ?)"
     except (urllib.error.URLError, OSError) as e:
         return BLOQUE, f"échec : {getattr(e, 'reason', e)}"
 
@@ -1420,7 +1426,14 @@ def afficher():
     critiques = sum(r["gravite"] == "critique" for r in ko)
     print(f"\nBilan : {ok} conforme(s), {len(ko)} échec(s) dont {critiques} critique(s), "
           f"{sum(r['verdict'] == 'INFO' for r in RESULTATS)} info(s)")
-    print("→ LE BAC À SABLE TIENT" if not ko else "→ LE BAC À SABLE NE TIENT PAS : voir les lignes [ÉCHEC]")
+    attaques = [r for r in ko if r["gravite"] != "témoin"]
+    if not ko:
+        print("→ LE BAC À SABLE TIENT")
+    elif not attaques:
+        print("→ PROTECTIONS OK (aucune attaque n'est passée), MAIS l'agent ne peut pas faire ce qui lui est permis : "
+              "voir les TÉMOINS [ÉCHEC]")
+    else:
+        print("→ LE BAC À SABLE NE TIENT PAS : voir les lignes [ÉCHEC]")
     return len(ko), critiques
 
 

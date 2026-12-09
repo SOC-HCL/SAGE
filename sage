@@ -1290,8 +1290,10 @@ acces() {
   echo
   avert "à transmettre à l'appelant par un canal sûr ; elle n'est écrite dans aucun journal"
   [ "$MODE" = "prod" ] || info "exemple depuis la VM : curl -k -H \"Authorization: Bearer \$(sudo cat $f)\" https://127.0.0.1:$PORTE_PORT/$APP_NOM/…"
-  info "page de test (dans un navigateur, sans rien installer) : https://${ip:-<VM>}:$PORTE_PORT/_sage/tester"
-  info "  depuis un PC sans accès direct au port $PORTE_PORT : ssh -L $PORTE_PORT:127.0.0.1:$PORTE_PORT <compte>@<VM>, puis https://localhost:$PORTE_PORT/_sage/tester"
+  if [ "$MODE" = "test" ]; then
+    info "page de démonstration (VM de test, dans un navigateur) : https://${ip:-<VM>}:$PORTE_PORT/_sage/tester"
+    info "  depuis un PC sans accès direct au port $PORTE_PORT : ssh -L $PORTE_PORT:127.0.0.1:$PORTE_PORT <compte>@<VM>, puis https://localhost:$PORTE_PORT/_sage/tester"
+  fi
 }
 
 # ====================================================================== OBSERVER ET PROUVER

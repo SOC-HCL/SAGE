@@ -51,10 +51,11 @@ fi
 install -d -m 711 -o root -g root "$PORTE_DIR"
 install -d -m 700 -o root -g root "$PORTE_DIR/cles"
 install -d -m 755 "$PORTE_GENERE"
-# Page de test (https://<VM>:<PORTE_PORT>/_sage/tester) : statique, sans clé ni donnée ; copiée hors du kit pour
-# survivre à une mise à jour du kit (/opt/sage remplacé) sans redémarrer la porte
+# Page de démonstration (https://<VM>:<PORTE_PORT>/_sage/tester), VM de test seulement : statique, sans clé ni
+# donnée ; copiée hors du kit pour survivre à une mise à jour du kit (/opt/sage remplacé) sans redémarrer la porte
 install -d -m 755 "$PORTE_GENERE/page"
-install -m 644 "$RACINE/page/porte-tester.html" "$PORTE_GENERE/page/tester.html"
+if [ "$MODE" = "test" ]; then install -m 644 "$RACINE/page/porte-tester.html" "$PORTE_GENERE/page/tester.html"
+else rm -f "$PORTE_GENERE/page/tester.html"; fi
 
 # --- Certificat (auto-signé si absent ; en prod, déposer cert.pem et cle.pem fournis par les HCL)
 install -d -m 500 -o "$U" -g "$U" "$PORTE_DIR/tls"
@@ -145,8 +146,10 @@ EOF
     done
     unset METH
   done
-  cat <<'EOF'
-    # --- Page de test : statique, ne contient ni clé ni donnée ; ses appels repassent par les contrôles ci-dessus
+  # --- Page de démonstration : VM de test seulement (en prod, /_sage/tester répond 404 comme toute adresse inconnue)
+  if [ "$MODE" = "test" ]; then
+    cat <<'EOF'
+    # Statique, ne contient ni clé ni donnée ; ses appels repassent par les contrôles ci-dessus
     location = /_sage/tester {
       set $sage_agent "_tester";
       limit_except GET { deny all; }
@@ -158,6 +161,9 @@ EOF
       add_header Cache-Control no-store always;
       alias /etc/sage-porte-page/tester.html;
     }
+EOF
+  fi
+  cat <<'EOF'
     location / { return 404; }
   }
 }

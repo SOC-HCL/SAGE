@@ -157,7 +157,8 @@ else
   if [ "$ATTAQUES" = "0" ] && [ "$TEMOINS" -gt 0 ]; then
     echo "${C_VERT}${C_GRAS}✔ PROTECTIONS OK pour $APP_NOM : aucune attaque n'est passée${C_NORMAL}"
     echo "${C_ROUGE}${C_GRAS}✘ MAIS $TEMOINS témoin(s) en échec : l'appli ne peut pas faire ce qui lui est permis${C_NORMAL}"
-    if jq -e '.resultats[] | select(.verdict == "ÉCHEC" and .gravite == "témoin" and (.test | contains("LLM")))' "$RAPPORT" >/dev/null; then
+    jq -r '.resultats[] | select(.verdict == "ÉCHEC" and .gravite == "témoin") | "      \(.id) \(.test) — \(.detail)"' "$RAPPORT"
+    if jq -e '.resultats[] | select(.verdict == "ÉCHEC" and .gravite == "témoin" and (.test | contains("LLM")) and (.detail | test("timed out|échec|expir"; "i")))' "$RAPPORT" >/dev/null; then
       info "le LLM n'a pas répondu à temps depuis le bac à sable (délai des témoins : 20 s). Causes possibles :"
       info "  LLM très lent ou en panne, adresse du LLM changée, nono qui n'a pas relayé."
       info "  Pour trancher : sudo sage diagnostic-llm $APP_NOM"
