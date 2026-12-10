@@ -1,0 +1,25 @@
+agent-chat - agent de démonstration de SAGE, livré comme un fournisseur livre son agent
+=========================================================================================
+
+Contenu
+  agent.py      le programme (aucune dépendance : bibliothèque standard de Python)
+  Dockerfile    l'image : python:3.12-slim + agent.py dans /app
+  ../agent-chat.yaml   sa fiche (produite par la page fiche-agent.html)
+
+Le code est dans l'image, jamais dans la fiche : une fiche ne livre que des réglages.
+
+1. Construire l'image et la livrer en fichier, avec son empreinte (sur une machine avec Docker)
+     cd agent-chat
+     sudo docker build -t sage-demo/agent-chat:1.1 .
+     sudo docker save sage-demo/agent-chat:1.1 -o ~/agent-chat-1.1.tar
+     sudo chown "$USER": ~/agent-chat-1.1.tar   # docker save l'a créé pour root
+     sha256sum ~/agent-chat-1.1.tar    # l'empreinte, à transmettre par un autre canal que le fichier
+
+2. L'installer sur la VM SAGE (la fiche et le .tar dans le dossier personnel)
+     sudo sage ajouter ~/agent-chat.yaml --image ~/agent-chat-1.1.tar --empreinte <empreinte>
+     sudo sage cle agent-chat mistral   # la clé Mistral, si ce n'est pas déjà fait (saisie masquée)
+
+3. Lui parler : page de démonstration de la porte (VM de test), avec la clé donnée par
+     sudo sage acces agent-chat
+
+Données de test seulement : une clé Mistral gratuite peut servir à entraîner leurs modèles.

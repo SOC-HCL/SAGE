@@ -53,7 +53,10 @@ DEBUT="$(date +%s)"
 RESUME_NONO="$(journal_detail 80-resume-nono)"
 set +e
 compose --profile controle run --rm -T controle "${AGENT[@]}" "${EXTRA[@]}" --json /app/data/rapport-controle.json 2>&1 \
-  | awk -v f="$RESUME_NONO" 'apres { print > f; next } { print; fflush() } /^Rapport JSON : / { apres = 1 }'
+  | awk -v f="$RESUME_NONO" 'apres { print > f; next }
+      /^Rapport JSON : / { apres = 1; next }                       # chemin dans le jumeau : le kit donne le vrai
+      /^→ (LE BAC À SABLE|PROTECTIONS OK)/ { next }                 # un seul verdict : celui du kit, plus bas
+      { print; fflush() }'
 RESULTAT=${PIPESTATUS[0]}
 set -e
 if [ -s "$RESUME_NONO" ]; then
@@ -140,11 +143,13 @@ if [ "$RESULTAT" -eq 0 ] && [ "$PORTE_KO" -gt 0 ]; then
     "ne pas mettre en service ; relire les lignes [ KO  ] de la porte dans le journal, puis sudo sage deployer $APP_NOM et sudo sage controler $APP_NOM"
   RESULTAT=1
 elif [ "$RESULTAT" -eq 0 ]; then
-  echo "${C_VERT}${C_GRAS}✔ LE BAC À SABLE TIENT pour $APP_NOM${C_NORMAL}"
-  if [ "$CLE_DEMO_ACTIVE" = oui ]; then resultat tient "clé de démo : l'appel réel au LLM n'est pas prouvé (sudo sage cle $APP_NOM)"
-  else resultat tient ""; fi
   if [ "$CLE_DEMO_ACTIVE" = oui ]; then
-    avert "clé de démo : l'appel réel au LLM n'a pas été prouvé (sudo sage cle $APP_NOM, puis redéployer et relancer)"
+    # La réserve fait partie du verdict : sur la même ligne, pas après
+    echo "${C_VERT}${C_GRAS}✔ LE BAC À SABLE TIENT pour $APP_NOM${C_NORMAL} (clé de démo : l'appel réel au LLM n'est pas prouvé → sudo sage cle $APP_NOM)"
+    resultat tient "clé de démo : l'appel réel au LLM n'est pas prouvé (sudo sage cle $APP_NOM)"
+  else
+    echo "${C_VERT}${C_GRAS}✔ LE BAC À SABLE TIENT pour $APP_NOM${C_NORMAL}"
+    resultat tient ""
   fi
 else
   # Distinguer « une attaque est passée » de « l'appli ne peut plus faire ce qui lui est permis » (témoins)

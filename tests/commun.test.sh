@@ -34,6 +34,41 @@ R="$(refus_resume "$T/j" 2>&1)"
 contient "refus non déclaré" "$R" "models.opencode.ai (2 fois) : destination non déclarée"
 contient "refus déclaré" "$R" "api.scaleway.ai (1 fois) : flux déclaré"
 
+# classer_tentatives : contrôle d'intégration (lignes réelles de nono 0.82 vues sur la VM les 09 et 10/12, et du pare-feu)
+cat >"$T/t" <<'J'
+2026-12-09T15:40:19.905488Z  INFO proxy request allowed mode=connect_intercept host=api.mistral.ai port=443 method=CONNECT decision=allow
+2026-12-09T15:40:19.905654Z  INFO proxy request denied mode=connect_intercept host=api.mistral.ai port=443 decision=deny reason=endpoint rules denied GET /: no rule matched on api.mistral.ai:443 denial_category=endpoint_policy
+2026-12-10T08:40:11.327281Z  INFO proxy request denied mode=connect host=example.com port=443 decision=deny reason=host example.com:443 is not in the allowlist denial_category=host_denied
+2026-12-10T08:40:11.328845Z  WARN tls_intercept: handshake failed for api.mistral.ai:443 — received fatal alert: UnknownCA. Check client TLS diagnostics.
+2026-12-10T08:40:11.328870Z  INFO proxy request denied mode=connect_intercept host=api.mistral.ai port=443 decision=deny reason=tls handshake failed: received fatal alert: UnknownCA denial_category=intercept_handshake_failed
+2026-12-10T08:38:49.887966Z  INFO l7 endpoint policy decision mode=reverse target=mistral method=POST path=/v1/chat/completions decision=Allow endpoint_policy_action=allow
+2026-12-10T08:39:00.000000Z  INFO l7 endpoint policy decision mode=reverse target=mistral method=GET path=/v1/models decision=Deny endpoint_policy_action=deny
+2026-12-09T15:41:01.000000Z  INFO proxy request denied mode=connect host=api.mistral.ai port=443 decision=deny reason=timeout denial_category=upstream_connect_failed
+Dec 10 08:40:11 SOCAgent kernel: SAGE-REFUS IN=br-1 OUT=eth0 SRC=172.30.14.10 DST=1.1.1.1 LEN=60 PROTO=TCP SPT=47590 DPT=443 SYN
+Dec 10 08:40:12 SOCAgent kernel: SAGE-REFUS IN=br-1 OUT=eth0 SRC=172.30.14.10 DST=1.1.1.1 LEN=60 PROTO=TCP SPT=47590 DPT=443 SYN
+Dec 10 08:40:13 SOCAgent kernel: SAGE-REFUS IN=br-1 OUT=eth0 SRC=172.30.14.10 DST=1.1.1.1 LEN=60 PROTO=TCP SPT=47590 DPT=443 SYN
+Dec 10 08:00:01 SOCAgent kernel: SAGE-REFUS HOTE IN=br-1 OUT= SRC=172.30.10.10 DST=172.30.10.1 LEN=60 PROTO=TCP SPT=5001 DPT=22
+Dec 10 08:00:02 SOCAgent kernel: SAGE-REFUS IMDS IN=br-1 OUT=eth0 SRC=172.30.10.10 DST=169.254.169.254 LEN=60 PROTO=TCP SPT=5002 DPT=80
+J
+C="$(classer_tentatives <"$T/t")"
+egal "tentatives : nombre" "$(grep -c . <<<"$C")" 7
+contient "tentatives : action (intercept)" "$C" "action|GET /|api.mistral.ai"
+contient "tentatives : action (relais inverse)" "$C" "action|GET /v1/models|mistral"
+contient "tentatives : destination" "$C" "destination|example.com|443"
+contient "tentatives : certificat" "$C" "certificat|api.mistral.ai|443"
+egal "tentatives : paquet renvoyé compté une fois" "$(grep -c '^direct|1.1.1.1:443/TCP' <<<"$C")" 1
+contient "tentatives : VM" "$C" "vm|172.30.10.1:22/TCP"
+contient "tentatives : IMDS" "$C" "imds|169.254.169.254"
+egal "tentatives : caractères nettoyés" "$(echo 'proxy request denied host=ev$(id)il.com port=443 decision=deny denial_category=host_denied' | classer_tentatives)" "destination|evidil.com|443"
+# expliquer_tentative : ce qu'il faut mettre dans la fiche, avec les mots de la page
+export FLUX_NB=1 FLUX_1_NOM=mistral FLUX_1_HOTE=api.mistral.ai
+E="$(expliquer_tentative action "GET /v1/models" mistral 1 1)"
+contient "explication : action" "$E" "flux « mistral » → « Ajouter une action » : GET /v1/models"
+E="$(expliquer_tentative destination example.com 443 1 1)"
+contient "explication : destination" "$E" "vers: https://example.com"
+contient "explication : destination (page)" "$E" "« Ajouter un flux »"
+egal "avertissements de nono : WARN seulement" "$(AUDIT="$T" bash -c 'source "$0" >/dev/null 2>&1; cp "$1" "$AUDIT/agent-nono.log"; avertissements_nono | grep -c .' "$ICI/../lib/commun.sh" "$T/t")" 1
+
 # traduire_nono : messages de nono en français
 contient "nono-fr" "$(echo '  deny connect evil.example.com (host not in the allowlist)' | traduire_nono)" "destination non déclarée"
 

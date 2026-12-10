@@ -420,6 +420,9 @@ def verifier_agent_reel(data):
                 if c in vus:
                     err.append(f"fichiers : « {c} » déclaré deux fois")
                 vus.add(c)
+                if c and c in str(data.get("commande") or "").split():
+                    err.append(f"fichiers : « {c} » est lancé par la commande : le code de l'agent se livre dans son image, "
+                               "pas dans un fichier de configuration")
     travail = data.get("travail")
     if travail is not None:
         t = str(travail).strip().rstrip("/")
@@ -684,13 +687,14 @@ def ecrire_fichiers(data, dossier):
 def main(argv):
     if len(argv) == 4 and argv[1] == "comparer":
         # comparer <fiche en place> <nouvelle fiche> : une ligne par changement, « E|… » (élargissement),
-        # « R|… » (resserrement) ou « A|… » (autre). Les deux fiches doivent être conformes et du même agent.
+        # « R|… » (resserrement) ou « A|… » (autre). La nouvelle doit être conforme ; les deux, du même agent.
         try:
             avant, apres = lire(argv[2]), lire(argv[3])
         except FicheInvalide as e:
             print(f"ERREUR : {e}", file=sys.stderr)
             return 1
-        for d, c in ((avant, argv[2]), (apres, argv[3])):
+        # La fiche en place a pu être acceptée par des règles plus anciennes : seule la nouvelle doit être conforme
+        for d, c in ((apres, argv[3]),):
             if verifier(d):
                 print(f"ERREUR : {c} : fiche non conforme (sudo python3 /opt/sage/lib/fiche.py verifier {c})", file=sys.stderr)
                 return 1

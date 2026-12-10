@@ -26,6 +26,10 @@ COPY --from=nono /ajout/ /
 # (L'agent de test et l'outil de diagnostic ne sont PAS dans l'image de l'appli :
 #  ils sont dans l'image de contrôle, cage/controle/Dockerfile.)
 USER 0
+# Journal de nono : ses avertissements et, ligne par ligne, chaque sortie autorisée ou refusée par son relais (hôte,
+# port, raison ; jamais de clé ni de contenu). Écrit dans /audit, hors d'atteinte de l'agent : c'est la source du
+# contrôle d'intégration (ce que l'agent tente hors de sa fiche). « warn » garde le niveau habituel pour le reste.
+ENV RUST_LOG="warn,nono_proxy::audit=info"
 # nono lance lui-même l'agent, avec le profil du bac à sable (monté en lecture seule par compose) :
 # la commande de l'agent (APP_COMMANDE) vient après « -- ».
-ENTRYPOINT ["/usr/local/bin/nono", "run", "--profile", "/etc/nono/profile.json", "--"]
+ENTRYPOINT ["/usr/local/bin/nono", "run", "--log-file", "/audit/agent-nono.log", "--profile", "/etc/nono/profile.json", "--"]

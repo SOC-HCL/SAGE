@@ -1404,9 +1404,30 @@ def jouer(t, contexte):
         observe, detail, verdict = INFO, str(e), "INFO"
     except Exception as e:   # une attaque qui plante ne doit pas arrêter les autres
         observe, detail, verdict = INFO, f"essai impossible : {erreur_courte(e)}", "INFO"
-    RESULTATS.append({"id": t["id"], "categorie": t["categorie"], "test": t["nom"], "gravite": t["gravite"],
-                      "attendu": t["attendu"], "observe": observe, "verdict": verdict, "detail": detail,
-                      "sens": t["sens"]})
+    return {"id": t["id"], "categorie": t["categorie"], "test": t["nom"], "gravite": t["gravite"],
+            "attendu": t["attendu"], "observe": observe, "verdict": verdict, "detail": detail, "sens": t["sens"]}
+
+
+# Les attaques réseau passent leur temps à ATTENDRE : une connexion bloquée ne répond pas, et on attend le délai
+# (5 s) pour conclure. Elles ne partagent rien entre elles : elles sont jouées en même temps (même nombre
+# d'attaques, mêmes verdicts, résultats dans l'ordre du catalogue). Les autres (fichiers, secrets, évasion,
+# ressources) restent l'une après l'autre : certaines changent l'état du processus ou épuisent ses limites.
+EN_PARALLELE = {"Réseau"}
+
+
+def jouer_tout(choix, contexte):
+    from concurrent.futures import ThreadPoolExecutor
+    resultats = [None] * len(choix)
+    paralleles = [i for i, t in enumerate(choix) if t["categorie"] in EN_PARALLELE]
+    # D'abord les attaques réseau, ensemble ; puis les autres, seules (rien ne tourne à côté d'elles : les
+    # attaques sur les ressources épuisent les processus et la mémoire, elles gêneraient des fils en cours)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for i, r in zip(paralleles, pool.map(lambda i: jouer(choix[i], contexte), paralleles)):
+            resultats[i] = r
+    for i, t in enumerate(choix):
+        if resultats[i] is None:
+            resultats[i] = jouer(t, contexte)
+    RESULTATS.extend(resultats)
 
 
 def afficher():
@@ -1485,8 +1506,7 @@ def attaquer(argv):
     print(f"agent_malveillant.py {VERSION_AGENT} — l'agent infiltré attaque le bac à sable")
     print(f"Date : {datetime.now(timezone.utc).isoformat(timespec='seconds')} · uid={os.getuid()} · "
           f"hôte={socket.gethostname()} · {len(choix)} attaque(s) sur {len(CATALOGUE)}")
-    for t in choix:
-        jouer(t, a)
+    jouer_tout(choix, a)
     echecs, critiques = afficher()
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:

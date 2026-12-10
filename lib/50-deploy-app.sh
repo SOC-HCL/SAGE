@@ -69,13 +69,20 @@ else
   # --force-recreate : le profil nono, les variables, les secrets et les fichiers de configuration sont des fichiers
   # montés. Quand la fiche change, leur contenu change mais pas la définition du conteneur : sans recréation,
   # Docker garderait l'agent en marche avec ses anciens réglages (vu le 04/12 avec opencode).
+  # Journal de nono (sorties autorisées ou refusées, une ligne chacune) : gardé sous 10 Mo, l'ancien en .1
+  NONO_LOG="$AUDIT/agent-nono.log"
+  if [ "$(stat -c %s "$NONO_LOG" 2>/dev/null || echo 0)" -gt 10485760 ]; then mv -f "$NONO_LOG" "$NONO_LOG.1"; fi
   compose up -d --force-recreate cage
-  sleep 3
+  sleep 5
   ETAT="$(compose ps --format '{{.State}}' cage 2>/dev/null || true)"
-  if [ "$ETAT" = "running" ]; then
+  # Un agent qui plante tout de suite est relancé par Docker : « running » par moments, mais déjà redémarré (vu le 09/12)
+  REDEMARRAGES="$(docker inspect -f '{{.RestartCount}}' "$(compose ps -q cage 2>/dev/null | head -n1)" 2>/dev/null || echo 0)"
+  if [ "$ETAT" = "running" ] && [ "${REDEMARRAGES:-0}" -eq 0 ]; then
     ok "service $APP_NOM démarré"
   else
-    SORTIE="$(mktemp)"; compose logs --tail 40 cage 2>&1 | traduire_nono | tee "$SORTIE"
+    [ "${REDEMARRAGES:-0}" -eq 0 ] || ETAT="redémarré $REDEMARRAGES fois en 5 s : il plante au démarrage"
+    SORTIE="$(mktemp)"
+    { compose logs --tail 40 cage 2>&1; avertissements_nono 10; } | traduire_nono | tee "$SORTIE"
     diagnostic_echec "$SORTIE" "$REPERE"; rm -f "$SORTIE" "$REPERE"
     erreur "$APP_NOM ne tourne pas (état : ${ETAT:-inconnu}) : la cause probable est juste au-dessus" "appliquer la correction indiquée, ou lire la suite : sudo sage journaux $APP_NOM"
   fi

@@ -26,6 +26,18 @@ for f in "$KIT"/page/exemples/*.yaml; do
   python3 "$KIT/lib/fiche.py" env "$f" 172.30.99.0/24 /dev/null "$(mktemp -d)" >/dev/null 2>&1 || { echo "   $f : génération du .env impossible"; compter 1; }
 done
 echo "   $(ls "$KIT"/page/exemples/*.yaml | wc -l) exemples vérifiés"
+# Le code de l'agent se livre dans son image : un fichier de la fiche lancé par la commande est refusé (kit et page)
+T="$(mktemp)"; sed -e 's#^commande: .*#commande: "/usr/local/bin/python3 /etc/agent-chat/agent.py"#' "$KIT/page/exemples/agent-chat.yaml" > "$T"
+printf 'fichiers:\n  - chemin: /etc/agent-chat/agent.py\n    contenu: |\n      print(1)\n' >> "$T"
+case "$(python3 "$KIT/lib/fiche.py" verifier "$T" 2>&1)" in *"lancé par la commande"*) ;; *) echo "   fiche.py : code posé par la fiche NON refusé"; compter 1 ;; esac
+node -e '
+const P = require(process.argv[1]); const r = P.evaluer({ agent: { agent: "x", version: "1", image: "a/b:1", livraison: "registre",
+  commande: "/usr/bin/python3 /etc/x/a.py", permanent: "non", memoire: "256m", cpu: "1", processus: "64", tmp: "64m" },
+  flux: [], actions: [], lecture: [], variables: [], secrets: [], fichiers: [{ id: 1, chemin: "/etc/x/a.py", contenu: "print(1)" }],
+  comportements: {}, reponses: {} });
+process.exit(r.bloquants.some(b => b.includes("lancé par la commande")) ? 0 : 1);' "$ICI/charger-page.js" \
+  || { echo "   page : code posé par la fiche NON refusé"; compter 1; }
+rm -f "$T"
 
 etape "Comparaison des fiches (ce qui s'élargit est toujours vu)"
 python3 "$ICI/comparer.test.py"; compter $?

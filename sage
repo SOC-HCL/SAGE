@@ -71,7 +71,8 @@ aide_action() {
     tout) cat <<'EOF'
 sudo sage tout [test|prod]
   Fait tout, dans l'ordre : installer (00, 10, 20), deployer pour chaque appli de APPLIS (30, 40, 50),
-  puis la démo (90) en mode test, ou le contrôle par l'agent infiltré (80) en mode prod. Une seule fois, sur une VM
+  puis le contrôle par l'agent infiltré (80), test comme prod. La démonstration avant / après (90) se lance à
+  part, pour montrer : sudo sage demo <agent>. Une seule fois, sur une VM
   neuve (la commande courte sage n'existe pas encore) : « sudo bash /opt/sage/sage tout test ». Ensuite, y compris
   après une mise à jour du kit : « sudo sage tout ».
   À la fin : un BILAN, agent par agent — ✔ le bac à sable tient, ✘ il ne tient pas, ⚠ non contrôlé —
@@ -424,7 +425,8 @@ verifier() {
 tout() {
   installer "${1:-}"
   deployer   # sans argument : toutes les applis
-  if [ "$MODE" = "test" ]; then controler_tous demo; else controler_tous controle; fi
+  # tout VÉRIFIE (le contrôle, test et prod) ; la démonstration avant / après se lance à part : sudo sage demo <agent>
+  controler_tous controle
   [ -z "$ECHECS" ]
 }
 
@@ -691,6 +693,10 @@ controler_tous() {
   done
   rm -f "$fe" "$fr"
   ECHECS="${echecs[*]:-}"
+  # Contrôle d'intégration : ce que chaque VRAI agent a tenté hors de sa fiche (bloqué : pas un échec, un signal).
+  # Affiché avant le bilan, qui reste la dernière chose à l'écran.
+  titre "Ce que chaque agent a tenté hors de sa fiche, depuis son démarrage"
+  for a in "${_applis[@]}"; do ( charger_appli "$a" >/dev/null 2>&1 && integration --court ) || true; done
   afficher_bilan "${lignes[@]}"
 }
 
@@ -983,6 +989,8 @@ ajouter() {
     echo "$(date -Is) agent $nom ajouté par ${SUDO_USER:-root} (fiche $fiche${tar:+, image $tar})" >> "$VARLOG_DIR/deploiements/actions.log"
     titre "7/7 — $nom en service"
     ok "le bac à sable tient pour $nom et l'agent fait ce qui lui est permis"
+    charger_appli "$nom" >/dev/null
+    integration || true
     return 0
   fi
 
@@ -1046,7 +1054,7 @@ lancer() {
   code=${PIPESTATUS[0]}
   set -e
   if [ "$code" -eq 0 ]; then ok "$APP_NOM a terminé normalement"
-  else diagnostic_echec "$sortie" "$repere"; avert "$APP_NOM s'est arrêtée avec le code $code"; fi
+  else avertissements_nono 10 | traduire_nono | tee -a "$sortie"; diagnostic_echec "$sortie" "$repere"; avert "$APP_NOM s'est arrêtée avec le code $code"; fi
   rm -f "$sortie" "$repere"
   return 0
 }
@@ -1062,7 +1070,7 @@ demarrer() {
     ok "$APP_NOM démarrée"; rm -f "$repere"
   else
     local sortie; sortie="$(mktemp)"
-    compose logs --tail 40 cage 2>&1 | traduire_nono | tee "$sortie"
+    { compose logs --tail 40 cage 2>&1; avertissements_nono 10; } | traduire_nono | tee "$sortie"
     diagnostic_echec "$sortie" "$repere"; rm -f "$sortie" "$repere"
     erreur "$APP_NOM ne tourne pas : la cause probable est juste au-dessus" "appliquer la correction indiquée, ou lire la suite : sudo sage journaux $APP_NOM"
   fi
@@ -1382,6 +1390,10 @@ journaux() {
     titre "$APP_NOM — ce qu'il affiche"
     compose logs --tail "$n" --timestamps cage 2>&1 | traduire_nono
   fi
+  if [ -n "$(avertissements_nono 1)" ]; then
+    titre "$APP_NOM — avertissements de nono ($AUDIT/agent-nono.log)"
+    avertissements_nono 10 | traduire_nono
+  fi
   local j repere sortie; repere="$(mktemp)"; sortie="$(mktemp)"; touch -d '30 days ago' "$repere"
   local sources=("$sortie")
   if [ "$RESTART_POLICY" = "no" ]; then
@@ -1395,7 +1407,12 @@ journaux() {
     titre "Journal écrit par l'agent : $j"
     tail -n "$n" "$j" | cut -c1-400
   done < <(journaux_agent "$repere")
-  refus_resume "${sources[@]}"
+  if [ -f "$AUDIT/agent-nono.log" ]; then
+    titre "Ce que le bac à sable a refusé sur 24 h (journal de nono et pare-feu)"
+    integration --depuis "24 hours ago" || true
+  else
+    refus_resume "${sources[@]}"   # agent déployé avant le 10/12 : déduit de ce qu'il affiche
+  fi
   rm -f "$repere" "$sortie"
 }
 
@@ -1403,10 +1420,12 @@ traces() {
   charger_config
   charger_appli "${1:-}"
   titre "Traces de $APP_NOM"
-  local prefixe="${CAGE_SUBNET%.*}."   # ex. 172.30.10. (réseaux en /24)
-  local refus; refus="$(journalctl -k --since '-24h' 2>/dev/null | grep 'SAGE-REFUS' | grep -F "SRC=$prefixe" || true)"
-  info "refus du pare-feu sur 24 h : $(grep -c . <<<"$refus" || true) (journalisation plafonnée à 30/min)"
-  [ -z "$refus" ] || tail -n 5 <<<"$refus" | sed 's/^/        /'
+  integration || true
+  local prefixe="${CAGE_SUBNET%.*}." refus n_agent   # ex. 172.30.10. (réseaux en /24)
+  refus="$(journalctl -k --since '-24h' 2>/dev/null | grep 'SAGE-REFUS' | grep -F "SRC=$prefixe" || true)"
+  n_agent="$(grep -cF "SRC=$CAGE_IP " <<<"$refus" || true)"
+  info "refus du pare-feu sur 24 h : $(grep -c . <<<"$refus" || true) paquets, dont $n_agent venant de l'agent (expliqués ci-dessus) et"
+  info "  $(( $(grep -c . <<<"$refus" || true) - n_agent )) venant de son jumeau : les attaques du contrôle, bloquées comme prévu"
   info "sessions nono enregistrées : $(find "$AUDIT" -name 'session.json' 2>/dev/null | wc -l) dans $AUDIT"
   info "derniers rapports ($RAPPORTS) :"
   local r

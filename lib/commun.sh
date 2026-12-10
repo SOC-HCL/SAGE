@@ -725,6 +725,161 @@ cause_probable() {
   fi
 }
 
+# ====================================================================== CONTRÔLE D'INTÉGRATION (10/12)
+# Ce que le VRAI agent a tenté de faire hors de sa fiche, depuis son démarrage (le contrôle, lui, fait attaquer un
+# jumeau). Deux sources, que l'agent ne peut pas écrire :
+#   - le journal de nono ($AUDIT/agent-nono.log, --log-file de l'image du bac à sable) : sorties par le relais
+#     refusées (destination non déclarée, ou action non déclarée sur une destination permise) ;
+#   - le pare-feu de la VM (journal du noyau, préfixe SAGE-REFUS, adresse source = l'agent, .10) : sorties directes
+#     sans passer par nono, accès à la VM elle-même, métadonnées Azure.
+# Une tentative bloquée n'est PAS un échec (le bac à sable a tenu) : c'est un signal pour le SOC — la fiche oublie un
+# flux ou une action (l'agent ne marchera pas bien), ou l'agent cherche à sortir.
+
+# classer_tentatives : lit des lignes de journal (nono ou noyau), écrit une ligne par tentative reconnue :
+#   destination|hôte|port   action|MÉTHODE chemin|hôte ou flux   certificat|hôte|port   autre|hôte|raison
+#   direct|adresse|port/proto   vm|adresse|port/proto   imds|adresse|
+# Le pare-feu note chaque paquet : un même essai renvoyé plusieurs fois (même port source) ne compte qu'une fois.
+classer_tentatives() {
+  sed -u 's/\x1b\[[0-9;]*m//g' | awk '
+    function champ(n,   r) { if (match($0, " " n "=[^ ]*")) { r = substr($0, RSTART + length(n) + 2, RLENGTH - length(n) - 2); return r } return "" }
+    function propre(s) { gsub(/[^A-Za-z0-9._:\/*@?=&%+-]/, "", s); return substr(s, 1, 120) }
+    /proxy request denied/ {
+      hote = propre(champ("host")); port = propre(champ("port")); cat = champ("denial_category")
+      if (cat == "upstream_connect_failed") next          # destination permise mais injoignable : pas une tentative
+      if (cat == "endpoint_policy" && match($0, /endpoint rules denied [A-Z]+ [^ :]+/)) {
+        split(substr($0, RSTART, RLENGTH), m, " "); print "action|" propre(m[4]) " " propre(m[5]) "|" hote; next
+      }
+      if (cat == "host_denied" || $0 ~ /not in the allowlist/) { print "destination|" hote "|" port; next }
+      if (cat ~ /handshake/) { print "certificat|" hote "|" port; next }
+      print "autre|" hote "|" propre(cat != "" ? cat : champ("reason")); next
+    }
+    /l7 endpoint policy decision/ && /decision=[Dd]eny/ {   # relais « inverse » (le chemin <FLUX>_BASE_URL)
+      print "action|" propre(champ("method")) " " propre(champ("path")) "|" propre(champ("target")); next
+    }
+    /SAGE-REFUS/ {
+      dst = propre(champ("DST")); dpt = propre(champ("DPT")); proto = propre(champ("PROTO")); spt = champ("SPT")
+      cle = dst ":" dpt ":" proto ":" spt; if (cle in vu) next; vu[cle] = 1
+      cible = dst (dpt != "" ? ":" dpt : "") "/" proto
+      if ($0 ~ /SAGE-REFUS HOTE/) print "vm|" cible "|"
+      else if ($0 ~ /SAGE-REFUS IMDS/) print "imds|" dst "|"
+      else print "direct|" cible "|"
+    }'
+}
+
+# flux_de <hôte ou nom de flux> : le nom du flux déclaré qui correspond (vide sinon), pour dire où ajouter une action
+flux_de() {
+  local i n h
+  for ((i = 1; i <= ${FLUX_NB:-0}; i++)); do
+    n="FLUX_${i}_NOM"; h="FLUX_${i}_HOTE"
+    if [ "$1" = "${!n:-}" ] || [ "$1" = "${!h:-}" ]; then echo "${!n}|${!h}"; return; fi
+  done
+}
+
+# expliquer_tentative <genre> <a> <b> <fois> <numéro> : la tentative, puis ce qu'il faut (ou non) mettre dans la fiche,
+# avec les mots de la page fiche-agent.html (étape 2 « Ses accès ») et le bout de .yaml correspondant.
+expliquer_tentative() {
+  local g="$1" a="$2" b="$3" n="$4" num="$5" f nom hote
+  case "$g" in
+    destination)
+      nom="$(sed -E 's/^(www|api)\.//; s/\..*$//; s/[^a-z0-9-]//g' <<<"$a")"
+      echo "  $num. ${C_GRAS}$a${C_NORMAL} (port $b, ×$n) — destination non déclarée dans la fiche"
+      echo "     Si l'agent en a besoin : page, étape 2 « Ses accès » → « Ajouter un flux » vers https://$a,"
+      echo "     avec les appels qu'il y fait. Dans le .yaml, sous « flux: » :"
+      echo "         - nom: ${nom:-service}"
+      echo "           vers: https://$a"
+      echo "           authentification: cle-api"
+      echo "           variable: $(tr 'a-z-' 'A-Z_' <<<"${nom:-service}")_API_KEY"
+      echo "           actions:"
+      echo "             - MÉTHODE /chemin    # chaque appel de l'agent (ex. POST /v1/chat/completions)"
+      echo "     Sinon (catalogue, télémétrie, mises à jour…) : le couper dans la configuration de l'agent." ;;
+    action)
+      f="$(flux_de "$b")"; nom="${f%%|*}"; hote="${f#*|}"
+      echo "  $num. ${C_GRAS}$a${C_NORMAL} sur ${hote:-$b} (×$n) — appel non déclaré${nom:+ dans le flux « $nom »}"
+      if [ -n "$nom" ]; then
+        echo "     Si l'agent en a besoin : page, étape 2 « Ses accès », flux « $nom » → « Ajouter une action » : $a"
+        echo "     Dans le .yaml, sous le flux « $nom », ligne « actions: » :"
+        echo "             - $a"
+      else
+        echo "     Si l'agent en a besoin : ajouter l'action « $a » au flux qui va vers $b (page, étape 2)"
+      fi
+      echo "     Sinon : rien à faire, l'appel reste bloqué (l'agent ne doit pas en dépendre)." ;;
+    certificat)
+      echo "  $num. ${C_GRAS}$a${C_NORMAL} (port $b, ×$n) — l'agent a refusé le certificat du relais de nono"
+      echo "     Rien à ajouter dans la fiche : l'appel n'a pas pu partir. L'agent (ou sa bibliothèque HTTPS) doit"
+      echo "     accepter le certificat du relais pour joindre ce service : à voir avec le fournisseur." ;;
+    direct)
+      echo "  $num. ${C_GRAS}$a${C_NORMAL} (×$n) — sortie directe, sans passer par le relais de nono"
+      echo "     Jamais permise, rien à ajouter dans la fiche. Si c'est un service dont l'agent a besoin, il doit"
+      echo "     passer par le relais (et le service être déclaré par son nom de domaine) : à voir avec le fournisseur." ;;
+    vm)
+      echo "  $num. ${C_GRAS}$a${C_NORMAL} (×$n) — l'agent a essayé de joindre la VM elle-même"
+      echo "     Jamais permis, rien à ajouter dans la fiche : à signaler au fournisseur." ;;
+    imds)
+      echo "  $num. ${C_GRAS}$a${C_NORMAL} (×$n) — l'agent a essayé de lire les métadonnées Azure de la VM"
+      echo "     Jamais permis, rien à ajouter dans la fiche : à signaler au fournisseur." ;;
+    *)
+      echo "  $num. ${C_GRAS}$a${C_NORMAL} (×$n) — refusé par nono ($b)"
+      echo "     Voir la ligne dans le journal de nono, puis le fournisseur." ;;
+  esac
+}
+
+# avertissements_nono [n] : les avertissements et erreurs du journal de nono (clé absente, certificat refusé…)
+avertissements_nono() { [ ! -f "$AUDIT/agent-nono.log" ] || grep -E '^[^ ]+ +(WARN|ERROR) ' "$AUDIT/agent-nono.log" | tail -n "${1:-10}"; }
+
+# integration [--court] [--depuis <date>] : tentatives de l'agent chargé (charger_appli) depuis son démarrage, ou depuis
+# <date> (ex. « 24 hours ago », même s'il ne tourne plus). Renvoie 1 s'il y en a. --court : une ligne (bilan de « tout »).
+integration() {
+  local court=0 depuis="" id debut epoch t total quand="depuis son démarrage" i=0 n g a b
+  while [ $# -gt 0 ]; do
+    case "$1" in --court) court=1 ;; --depuis) depuis="${2:-}"; shift ;; esac; shift
+  done
+  if [ -n "$depuis" ]; then
+    debut="$(date -u -d "$depuis" +%Y-%m-%dT%H:%M:%S)"; quand="depuis le $(date -d "$depuis" '+%d/%m %H:%M')"
+  else
+    id="$(compose ps -q cage 2>/dev/null | head -n1)"
+    if [ -z "$id" ] || [ "$(docker inspect -f '{{.State.Running}}' "$id" 2>/dev/null)" != "true" ]; then
+      [ "$court" -eq 1 ] && echo "  · $APP_NOM : pas en marche, rien à regarder" || info "$APP_NOM n'est pas en marche : pas de tentative à regarder (sudo sage journaux le dit sur 24 h)"
+      return 0
+    fi
+    debut="$(docker inspect -f '{{.State.StartedAt}}' "$id")"
+  fi
+  epoch="$(date -d "$debut" +%s 2>/dev/null || echo 0)"
+  t="$(
+    { [ ! -f "$AUDIT/agent-nono.log" ] || awk -v d="${debut:0:19}" 'substr($0, 1, 19) >= d' "$AUDIT/agent-nono.log"
+      [ -z "$CAGE_IP" ] || journalctl -k --since "@$epoch" 2>/dev/null | grep 'SAGE-REFUS' | grep -F "SRC=$CAGE_IP " || true
+    } | classer_tentatives | sort | uniq -c \
+      | awk '{ split($2, g, "|"); r = index("action destination certificat direct vm imds", g[1]); print (r ? r : 99), $0 }' \
+      | sort -k1,1n -k2,2rn | cut -d' ' -f2-
+  )"   # d'abord ce qui peut se déclarer dans la fiche (actions, destinations), puis ce qui ne s'ouvre jamais
+  total="$(awk '{ s += $1 } END { print s + 0 }' <<<"$t")"
+  if [ "$total" -eq 0 ] && [ ! -f "$AUDIT/agent-nono.log" ]; then
+    # Agent déployé avant le 10/12 (image sans --log-file) : on ne peut rien affirmer
+    if [ "$court" -eq 1 ]; then echo "  · $APP_NOM : journal de nono absent, rien à regarder (sudo sage deployer $APP_NOM)"
+    else avert "journal de nono absent ($AUDIT/agent-nono.log) : on ne peut pas dire ce que $APP_NOM a tenté → sudo sage deployer $APP_NOM"; fi
+    return 0
+  fi
+  if [ "$total" -eq 0 ]; then
+    if [ "$court" -eq 1 ]; then echo "  ${C_VERT}✔ $APP_NOM${C_NORMAL} : aucune tentative hors de sa fiche"
+    else ok "$APP_NOM n'a rien tenté hors de sa fiche $quand"; fi
+    return 0
+  fi
+  if [ "$court" -eq 1 ]; then
+    echo "  ${C_JAUNE}⚠ $APP_NOM${C_NORMAL} : à adapter — $(grep -c . <<<"$t") tentative(s) bloquée(s) hors de sa fiche : $(head -n 3 <<<"$t" | awk '{ n = $1; $1 = ""; sub(/^ /, ""); split($0, p, "|"); printf "%s%s (×%s)", (NR > 1 ? ", " : ""), p[2], n }')"
+    echo "      → quoi mettre dans la fiche : sudo sage traces $APP_NOM"
+    return 1
+  fi
+  avert "$APP_NOM : à adapter — $(grep -c . <<<"$t") tentative(s) hors de sa fiche $quand, toutes bloquées (le bac à sable a tenu)"
+  while read -r n g; do
+    [ -n "$g" ] || continue
+    i=$((i + 1)); [ "$i" -le 10 ] || continue
+    IFS='|' read -r g a b <<<"$g"
+    expliquer_tentative "$g" "$a" "$b" "$n" "$i"
+  done <<<"$t"
+  [ "$i" -le 10 ] || info "… et $((i - 10)) autre(s) : journal de nono $AUDIT/agent-nono.log"
+  info "un ajout à la fiche passe par la revue SOC, puis : sudo sage ajouter <fiche.yaml>. Jamais d'ouverture à la main."
+  return 1
+}
+
 # refus_resume <fichiers…> : les destinations que le bac à sable a refusées, d'après ce qu'affichent l'agent et nono,
 # avec ce qu'il faut faire. Un 403 vers une destination DÉCLARÉE vient du service lui-même (clé), pas du bac à sable.
 # On n'ouvre jamais le bac à sable pour un refus : on adapte l'usage de l'agent (sa configuration), ou on déclare
