@@ -75,8 +75,12 @@ charger_config() {
   # shellcheck disable=SC1090
   source "$CONFIG"
   # Porte d'entrée : réglables dans sage.conf (absents des sage.conf d'avant le 02/12 → valeurs par défaut)
-  PORTE_IMAGE="${PORTE_IMAGE:-nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03}"
   PORTE_PORT="${PORTE_PORT:-8443}"
+  # Sources des mises à jour : réglables dans sage.conf (absentes des sage.conf d'avant le 10/12 → valeurs par défaut)
+  NONO_DEPOT="${NONO_DEPOT:-nolabs-ai/nono}"                          # dépôt GitHub de nono (propriétaire/nom)
+  PORTE_DEPOT="${PORTE_DEPOT:-nginxinc/nginx-unprivileged}"            # dépôt Docker Hub de nginx sans root
+  DOCKER_DEPOT="${DOCKER_DEPOT:-https://download.docker.com/linux}"    # dépôt apt officiel de Docker
+  PORTE_IMAGE="${PORTE_IMAGE:-nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03}"
   set +a
   [[ "$PORTE_PORT" =~ ^[0-9]+$ ]] || erreur "$CONFIG : PORTE_PORT doit être un numéro de port (vaut '$PORTE_PORT')" "dans $CONFIG : PORTE_PORT=\"8443\" (valeur du modèle), puis sudo sage deployer"
   case "${MODE:-}" in test|prod) ;; *) erreur "MODE doit valoir test ou prod dans $CONFIG (trouvé : '${MODE:-}')" "remettre dans $CONFIG la valeur choisie à l'installation : MODE=\"test\" ou MODE=\"prod\"" ;; esac
@@ -485,6 +489,73 @@ outil_controle_a_jour() {
     || erreur "reconstruction de l'outil de contrôle impossible (détail : $detail)" "sudo sage deployer $APP_NOM"
   install -d -m 755 "$VARLIB_DIR"; echo "$e" > "$f"
   ok "outil de contrôle à jour"
+}
+
+# ---------------------------------------------------------------- sources des mises à jour
+# Chaque source est un réglage de sage.conf. Une source renommée ou disparue est DITE, avec la ligne à
+# corriger : jamais de silence (sinon « versions » croirait tout à jour). Les problèmes sont gardés dans
+# SOURCES_ETAT pour que « sage etat » les remonte dans « À faire ».
+SOURCES_ETAT="$VARLIB_DIR/sources.problemes"
+
+# code_http <url> : « code adresse_de_redirection » (000 = injoignable), sans suivre la redirection
+code_http() { curl -sS -o /dev/null --max-time 20 -w '%{http_code} %{redirect_url}' "$1" 2>/dev/null || echo "000 "; }
+
+# verifier_sources : une ligne ok/avert/ko par source ; écrit les problèmes dans SOURCES_ETAT
+verifier_sources() {
+  local r code loc nom pb=() id=""
+  # nono : GitHub répond 301 vers le nouveau dépôt quand il est renommé ou transféré
+  r="$(code_http "https://api.github.com/repos/$NONO_DEPOT")"; code="${r%% *}"; loc="${r#* }"
+  case "$code" in
+    200) ok "nono : dépôt GitHub $NONO_DEPOT joignable" ;;
+    301|302|307|308)
+      nom="$(curl -fsSL --max-time 20 "$loc" 2>/dev/null | jq -r '.full_name // empty' 2>/dev/null || true)"
+      pb+=("nono : le dépôt GitHub a changé de nom (${nom:-voir $loc}) → dans $CONFIG : NONO_DEPOT=\"${nom:-<nouveau nom>}\"")
+      avert "${pb[-1]}" ;;
+    404) pb+=("nono : dépôt GitHub $NONO_DEPOT introuvable → chercher son nouveau nom sur github.com, puis dans $CONFIG : NONO_DEPOT=\"<propriétaire>/<nom>\"")
+      ko "${pb[-1]}" ;;
+    403|429) avert "nono : GitHub limite les requêtes pour l'instant (code $code) : réessayer dans une heure" ;;
+    *) pb+=("nono : GitHub injoignable (code $code) → vérifier la sortie de la VM vers api.github.com")
+       ko "${pb[-1]}" ;;
+  esac
+  # nginx de la porte d'entrée (Docker Hub)
+  code="$(code_http "https://hub.docker.com/v2/repositories/$PORTE_DEPOT/")"; code="${code%% *}"
+  case "$code" in
+    200) ok "porte d'entrée : dépôt Docker Hub $PORTE_DEPOT joignable" ;;
+    404) pb+=("porte d'entrée : dépôt Docker Hub $PORTE_DEPOT introuvable → chercher le nouveau nom de nginx sans root sur hub.docker.com, puis dans $CONFIG : PORTE_DEPOT=\"<propriétaire>/<nom>\"")
+         ko "${pb[-1]}" ;;
+    *) pb+=("porte d'entrée : Docker Hub injoignable (code $code) → vérifier la sortie de la VM vers hub.docker.com")
+       ko "${pb[-1]}" ;;
+  esac
+  # Docker (dépôt apt) : la clé de signature doit répondre, et la VM doit utiliser le dépôt réglé
+  # shellcheck disable=SC1091
+  id="$(. /etc/os-release && echo "$ID")"
+  code="$(code_http "$DOCKER_DEPOT/$id/gpg")"; code="${code%% *}"
+  if [ "$code" = 200 ]; then ok "Docker : dépôt $DOCKER_DEPOT/$id joignable"
+  else pb+=("Docker : dépôt $DOCKER_DEPOT/$id introuvable (code $code) → vérifier son adresse sur docs.docker.com, puis dans $CONFIG : DOCKER_DEPOT=\"<adresse>\" et sudo sage maj")
+       ko "${pb[-1]}"; fi
+  if [ -f /etc/apt/sources.list.d/docker.list ] && ! grep -qF "$DOCKER_DEPOT/$id " /etc/apt/sources.list.d/docker.list; then
+    pb+=("Docker : la VM utilise un autre dépôt que DOCKER_DEPOT ($(awk '{print $(NF-2)}' /etc/apt/sources.list.d/docker.list | head -n1)) → sudo sage maj le remplace")
+    avert "${pb[-1]}"
+  fi
+  # Debian et les autres dépôts apt : apt-get update dit lequel échoue
+  local sortie erreurs; sortie="$(LC_ALL=C apt-get update 2>&1 | grep -E '^(Err:[0-9]*|E:) ' || true)"
+  erreurs="$(grep -oE 'https?://[^ ]+' <<<"$sortie" | sort -u | xargs || true)"
+  if [ -z "$sortie" ]; then ok "dépôts apt (Debian, Docker) : joignables"
+  else pb+=("dépôts apt en erreur : ${erreurs:-$(head -n1 <<<"$sortie" | cut -c1-120)} → sudo apt-get update pour le détail"); ko "${pb[-1]}"; fi
+  install -d -m 755 "$VARLIB_DIR"
+  { echo "# vérifié le $(date '+%d/%m %H:%M') par sage versions"; for r in "${pb[@]}"; do echo "$r"; done; } > "$SOURCES_ETAT"
+  [ "${#pb[@]}" -eq 0 ]
+}
+
+# depot_docker_apt : remet /etc/apt/sources.list.d/docker.list (et sa clé) sur DOCKER_DEPOT
+depot_docker_apt() {
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL "$DOCKER_DEPOT/${ID}/gpg" -o /etc/apt/keyrings/docker.asc || return 1
+  chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] $DOCKER_DEPOT/${ID} ${VERSION_CODENAME} stable" \
+    > /etc/apt/sources.list.d/docker.list
 }
 
 reseau_cage() { echo "sage-${APP_NOM}_reseau-cage"; }

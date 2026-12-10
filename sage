@@ -98,6 +98,10 @@ sudo sage versions
   Affiche, sans rien modifier : la version du kit, celle de nono utilisée par les bacs à sable et la dernière
   publiée, celle de Docker et celle disponible, la version de Debian et le nombre de mises à jour en attente,
   et si les mises à jour de sécurité automatiques sont actives.
+  Puis vérifie les sources des mises à jour, réglables dans /etc/sage/sage.conf : NONO_DEPOT (GitHub),
+  PORTE_DEPOT (Docker Hub), DOCKER_DEPOT (dépôt apt de Docker), et les dépôts apt de la VM. Une source
+  renommée ou disparue est signalée avec la ligne de sage.conf à corriger, et remonte dans « À faire »
+  de sudo sage etat jusqu'à la prochaine vérification.
 EOF
     ;;
     maj) cat <<'EOF'
@@ -621,13 +625,13 @@ secret() {
 # nono_publie : « <version> <empreinte> » de la dernière version publiée de nono (vide si injoignable)
 nono_publie() {
   local json tag emp
-  json="$(curl -fsS --max-time 20 https://api.github.com/repos/nolabs-ai/nono/releases/latest 2>/dev/null)" || return 0
+  json="$(curl -fsS --max-time 20 "https://api.github.com/repos/$NONO_DEPOT/releases/latest" 2>/dev/null)" || return 0
   tag="$(jq -r '.tag_name // empty' <<<"$json")"
   [ -n "$tag" ] || return 0
   # empreinte : champ « digest » de GitHub, sinon le fichier SHA256SUMS.txt publié avec la version
   emp="$(jq -r --arg n "nono-$tag-x86_64-unknown-linux-musl.tar.gz" '.assets[] | select(.name==$n) | .digest // empty' <<<"$json" | sed 's/^sha256://')"
   if [ -z "$emp" ]; then
-    emp="$(curl -fsSL --max-time 20 "https://github.com/nolabs-ai/nono/releases/download/$tag/SHA256SUMS.txt" 2>/dev/null \
+    emp="$(curl -fsSL --max-time 20 "https://github.com/$NONO_DEPOT/releases/download/$tag/SHA256SUMS.txt" 2>/dev/null \
            | awk -v n="nono-$tag-x86_64-unknown-linux-musl.tar.gz" '$2==n || $2=="*"n {print $1}')"
   fi
   echo "$tag ${emp:-}"
@@ -640,7 +644,7 @@ versions() {
   info "kit : $(cat "$RACINE/VERSION" 2>/dev/null) dans $RACINE (mise à jour à la main : sage.zip)"
   local pub tag
   pub="$(nono_publie)"; tag="${pub%% *}"
-  if [ -z "$tag" ]; then avert "nono : $NONO_VERSION utilisé par les bacs à sable ; dernière version publiée : GitHub injoignable"
+  if [ -z "$tag" ]; then avert "nono : $NONO_VERSION utilisé par les bacs à sable ; dernière version publiée : inconnue (voir les sources ci-dessous)"
   elif plus_recent "$tag" "$NONO_VERSION"; then avert "nono : $NONO_VERSION utilisé par les bacs à sable ; $tag publiée → sudo sage maj"
   else ok "nono : $NONO_VERSION utilisé par les bacs à sable (dernière publiée : $tag)"; fi
   local dv dc
@@ -660,10 +664,13 @@ versions() {
   [ -f /var/run/reboot-required ] && avert "redémarrage de la VM demandé par le système (sudo reboot, puis sudo sage controler <appli>)"
   if docker ps -a --format '{{.Names}}' | grep -qx sage-porte; then
     local p; p="$(porte_publiee)"
-    if [ -z "$p" ]; then avert "porte d'entrée : $PORTE_IMAGE ; dernière version : Docker Hub injoignable"
+    if [ -z "$p" ]; then avert "porte d'entrée : $PORTE_IMAGE ; dernière version : inconnue (voir les sources ci-dessous)"
     elif plus_recent "${p%% *}" "$(porte_version "$PORTE_IMAGE")"; then avert "porte d'entrée : $PORTE_IMAGE ; nginx ${p%% *} publié → sudo sage maj"
     else ok "porte d'entrée : $PORTE_IMAGE (à jour)"; fi
   fi
+  info "images de base des bacs à sable : $(grep -h '^FROM ' "$RACINE"/cage/Dockerfile "$RACINE"/cage/controle/Dockerfile | awk '{print $2}' | grep -v '\$' | sort -u | xargs) (figées dans le kit : changées par une livraison du kit)"
+  sous_titre "Sources des mises à jour (réglables dans $CONFIG)"
+  verifier_sources || true
   return 0
 }
 
@@ -672,7 +679,7 @@ porte_version() { local t="${1#*:}"; t="${t%%@*}"; echo "${t%-alpine}"; }
 # porte_publiee : « version empreinte » de la dernière nginx STABLE (n° mineur pair) sans root, sur Docker Hub
 porte_publiee() {
   local json v
-  json="$(curl -fsS --max-time 20 'https://hub.docker.com/v2/repositories/nginxinc/nginx-unprivileged/tags?name=-alpine&page_size=100' 2>/dev/null)" || return 0
+  json="$(curl -fsS --max-time 20 "https://hub.docker.com/v2/repositories/$PORTE_DEPOT/tags?name=-alpine&page_size=100" 2>/dev/null)" || return 0
   v="$(jq -r '.results[].name' <<<"$json" | grep -E '^1\.[0-9]*[02468]\.[0-9]+-alpine$' | sed 's/-alpine$//' | sort -V | tail -n1)"
   [ -n "$v" ] || return 0
   echo "$v $(jq -r --arg n "$v-alpine" '.results[] | select(.name == $n) | .digest // empty' <<<"$json")"
@@ -725,6 +732,11 @@ maj() {
 
   titre "1/4 — Le système : Debian et Docker"
   if [ "$systeme" -eq 1 ]; then
+    # shellcheck disable=SC1091
+    if [ -f /etc/apt/sources.list.d/docker.list ] && ! grep -qF "$DOCKER_DEPOT/$(. /etc/os-release && echo "$ID") " /etc/apt/sources.list.d/docker.list; then
+      depot_docker_apt || erreur "dépôt Docker injoignable : $DOCKER_DEPOT (rien n'a été mis à jour)" "vérifier DOCKER_DEPOT dans $CONFIG, puis relancer sudo sage maj"
+      ok "dépôt Docker de la VM remplacé par celui de sage.conf : $DOCKER_DEPOT"
+    fi
     apt-get update -qq >>"$DETAIL" 2>&1 || erreur "apt-get update a échoué : rien n'a été mis à jour (détail : $DETAIL)" "vérifier l'accès Internet de la VM et les dépôts Debian, puis relancer sudo sage maj"
     if [ -n "${DOCKER_VERSION:-}" ]; then
       apt-mark hold docker-ce docker-ce-cli >>"$DETAIL" 2>&1 || true
@@ -760,7 +772,7 @@ maj() {
   if [ "$avec_nono" -eq 1 ]; then
     pub="$(nono_publie)"; tag="${pub%% *}"; emp="${pub#* }"
     if [ -z "$tag" ]; then
-      avert "dernière version de nono introuvable (GitHub injoignable) : nono $NONO_VERSION gardé"
+      avert "dernière version de nono introuvable ($NONO_DEPOT sur GitHub) : nono $NONO_VERSION gardé → voir sudo sage versions"
     elif ! plus_recent "$tag" "$NONO_VERSION"; then
       ok "nono $NONO_VERSION est à jour (dernière publiée : $tag)"
     else
@@ -769,7 +781,7 @@ maj() {
       fi
       ancien_conf="$CONFIG.avant-maj-$(date +%Y%m%d-%H%M%S)"
       cp -p "$CONFIG" "$ancien_conf"
-      local url="https://github.com/nolabs-ai/nono/releases/download/$tag/nono-$tag-x86_64-unknown-linux-musl.tar.gz"
+      local url="https://github.com/$NONO_DEPOT/releases/download/$tag/nono-$tag-x86_64-unknown-linux-musl.tar.gz"
       sed -i -e "s#^NONO_VERSION=.*#NONO_VERSION=\"$tag\"#" -e "s#^NONO_URL=.*#NONO_URL=\"$url\"#" \
              -e "s#^NONO_SHA256=.*#NONO_SHA256=\"$emp\"#" "$CONFIG"
       charger_config
@@ -784,14 +796,14 @@ maj() {
   if [ "$avec_porte" -eq 1 ] && docker ps -a --format '{{.Names}}' | grep -qx sage-porte; then
     pp="$(porte_publiee)"
     if [ -z "$pp" ]; then
-      avert "porte d'entrée : dernière version de nginx introuvable (Docker Hub injoignable) : $PORTE_IMAGE gardée"
+      avert "porte d'entrée : dernière version de nginx introuvable ($PORTE_DEPOT sur Docker Hub) : $PORTE_IMAGE gardée → voir sudo sage versions"
     elif ! plus_recent "${pp%% *}" "$(porte_version "$PORTE_IMAGE")"; then
       ok "porte d'entrée : nginx $(porte_version "$PORTE_IMAGE") est à jour (dernière stable : ${pp%% *})"
     elif [ -z "${pp#* }" ] || [ "${pp#* }" = "${pp%% *}" ]; then
       avert "porte d'entrée : nginx ${pp%% *} publié sans empreinte : $PORTE_IMAGE gardée"
     else
       [ -n "$ancien_conf" ] || { ancien_conf="$CONFIG.avant-maj-$(date +%Y%m%d-%H%M%S)"; cp -p "$CONFIG" "$ancien_conf"; }
-      local nouvelle="nginxinc/nginx-unprivileged:${pp%% *}-alpine@${pp#* }"
+      local nouvelle="$PORTE_DEPOT:${pp%% *}-alpine@${pp#* }"
       if grep -q '^PORTE_IMAGE=' "$CONFIG"; then sed -i "s#^PORTE_IMAGE=.*#PORTE_IMAGE=\"$nouvelle\"#" "$CONFIG"
       else printf '\n# Image de la porte d'"'"'entrée (nginx sans root), figée par son empreinte (mise à jour par « sage maj »)\nPORTE_IMAGE="%s"\n' "$nouvelle" >> "$CONFIG"; fi
       charger_config
@@ -1187,7 +1199,7 @@ desinstaller_etapes() {
 
   titre "4. Images du kit"
   docker images --format '{{.Repository}}:{{.Tag}}' | grep '^sage/' | xargs -r docker image rm >/dev/null || true
-  docker images --format '{{.ID}} {{.Repository}}' | awk '$2=="nginxinc/nginx-unprivileged" {print $1}' | sort -u | xargs -r docker image rm -f >/dev/null || true
+  docker images --format '{{.ID}} {{.Repository}}' | awk -v d="${PORTE_DEPOT:-nginxinc/nginx-unprivileged}" '$2==d {print $1}' | sort -u | xargs -r docker image rm -f >/dev/null || true
   ok "images sage/* et image de la porte supprimées"
 
   titre "5. Kit et dossiers"
@@ -1425,6 +1437,9 @@ etat() {
   else
     echo "  $(case_ 18 "" "agent") $(case_ 16 "" "état") $(case_ 20 "" "clés") $(case_ 14 "" "porte") dernier contrôle"
     printf '%s' "$tableau"
+  fi
+  if [ -s "$SOURCES_ETAT" ] && grep -q '^[^#]' "$SOURCES_ETAT"; then
+    problemes+="$(grep '^[^#]' "$SOURCES_ETAT" | sed "s|^|⚠ mises à jour : |; s|\$| ($(head -n1 "$SOURCES_ETAT" | sed 's/^# //'))|")"$'\n'
   fi
   if [ -n "$(tr -d '\n' <<<"$problemes")" ]; then
     sous_titre "À faire"

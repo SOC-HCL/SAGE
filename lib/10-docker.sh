@@ -18,12 +18,7 @@ else
   apt-get install -y -qq ca-certificates curl jq python3-yaml >/dev/null
 
   info "ajout du dépôt officiel Docker"
-  install -m 0755 -d /etc/apt/keyrings
-  . /etc/os-release   # ID = debian ou ubuntu → bon dépôt Docker
-  curl -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc
-  chmod a+r /etc/apt/keyrings/docker.asc
-  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" \
-    > /etc/apt/sources.list.d/docker.list
+  depot_docker_apt || erreur "dépôt Docker injoignable : $DOCKER_DEPOT" "vérifier la sortie de la VM vers ce dépôt ; s'il a changé d'adresse : DOCKER_DEPOT dans $CONFIG"
   apt-get update -qq
 
   PAQUETS="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"

@@ -129,4 +129,20 @@ contient "tous test" "$( (confirmer_tous tout "x" < /dev/null && echo CONTINUE) 
 export APPLIS=""
 egal "tous vide" "$( (confirmer_tous tout "x" < /dev/null && echo CONTINUE) 2>&1)" "CONTINUE"
 
+# verifier_sources : dépôt renommé, dépôt disparu, dépôt apt en erreur → dit, avec la ligne de sage.conf à corriger
+(
+  export VARLIB_DIR="$T/vl" SOURCES_ETAT="$T/vl/sources.problemes" CONFIG=/etc/sage/sage.conf
+  export NONO_DEPOT=ancien/nono PORTE_DEPOT=nginxinc/nginx-unprivileged DOCKER_DEPOT=https://download.docker.com/linux
+  curl() { case "$*" in *repos/ancien/nono*) echo "301 https://api.github.com/repositories/1" ;; *repositories/1*) echo '{"full_name":"nouveau/nono"}' ;;
+           *hub.docker.com*) echo "404 " ;; *gpg*) echo "200 " ;; esac; }
+  apt-get() { echo "Err:3 https://deb.debian.org/debian trixie InRelease" >&2; }
+  S="$(verifier_sources 2>&1)"; rc=$?
+  contient "source renommée" "$S" 'NONO_DEPOT="nouveau/nono"'
+  contient "source disparue" "$S" "PORTE_DEPOT="
+  contient "apt en erreur" "$S" "dépôts apt en erreur : https://deb.debian.org/debian"
+  egal "sources en échec" "$rc" 1
+  egal "sources gardées pour etat" "$(grep -c '^[^#]' "$SOURCES_ETAT")" 3
+  [ "$echecs" -eq 0 ]
+) || echecs=$((echecs + 1))
+
 [ "$echecs" -eq 0 ] && echo "commun.sh : tests OK" || { echo "commun.sh : $echecs échec(s)"; exit 1; }
