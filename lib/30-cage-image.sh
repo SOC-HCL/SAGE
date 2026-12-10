@@ -35,6 +35,7 @@ info "construction de $APP_IMAGE (base $APP_IMAGE_BASE, nono $NONO_VERSION) et d
 if compose --profile controle build cage controle >>"$DETAIL" 2>&1; then
   ok "image construite : $APP_IMAGE (l'appli + nono, sans aucun outil de test)"
   ok "image construite : $IMAGE_CONTROLE (l'agent infiltré, pour le jumeau)"
+  install -d -m 755 "$VARLIB_DIR"; empreinte_controle > "$VARLIB_DIR/image-controle.empreinte"
 else
   tail -n 20 "$DETAIL" | sed 's/^/      /'
   erreur "la construction de l'image a échoué (20 dernières lignes ci-dessus, tout dans $DETAIL)" "si c'est un téléchargement : vérifier l'accès de la VM à Internet, puis relancer" "$CORR_SYSTEME"

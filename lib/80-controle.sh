@@ -24,7 +24,7 @@ done
 
 titre "80 — L'agent infiltré attaque le bac à sable de $APP_NOM (conteneur jumeau)"
 
-docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 || erreur "image de contrôle absente : lancer d'abord « sudo sage deployer $APP_NOM »"
+outil_controle_a_jour
 for ((i = 1; i <= FLUX_NB; i++)); do
   [ -s "$(cle_fichier "$i")" ] || erreur "clé du flux $(cle_nom "$i") absente : lancer d'abord « sudo sage deployer $APP_NOM »"
 done

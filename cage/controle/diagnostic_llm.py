@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """
-diagnostic_llm.py — mesure, DEPUIS LE BAC À SABLE (sous nono), comment l'appli joint son LLM.
-Lancé par « sudo sage diagnostic-llm <appli> ». Ne fait rien de dangereux : quelques requêtes GET.
+diagnostic_llm.py — mesure, DEPUIS LE BAC À SABLE, comment l'appli joint son LLM.
+Lancé par « sudo sage diagnostic-llm <appli> », qui lit le résultat (JSON) et donne le verdict en clair.
+Ne fait rien de dangereux : des requêtes de test, avec un corps vide pour l'appel déclaré.
 
-Sous nono, deux chemins sont mesurés, plusieurs fois chacun :
-  1. le TUNNEL direct (HTTPS_PROXY de nono, requête CONNECT) — découpé en 3 temps pour savoir
-     où ça bloque : réponse du proxy au CONNECT, poignée de main TLS, réponse HTTP du serveur ;
-  2. le BROKER de nono (<NOM>_BASE_URL, clé injectée).
-Pour le tunnel, on note aussi QUI signe le certificat reçu : si c'est nono et non le vrai
-certificat du site, nono intercepte (déchiffre puis rechiffre) la connexion.
-
-Avec --sans-nono (lancé sur le réseau du bac à sable mais SANS nono, même conteneur durci) : accès direct,
-découpé en résolution DNS / connexion TCP / TLS / réponse HTTP. Sert de témoin : si ce chemin est
-instable lui aussi, la cause est le réseau, Docker ou le pare-feu ; s'il est stable, c'est nono.
+  --sans-nono   témoin : sur le réseau du bac à sable mais SANS nono. Si ce chemin échoue aussi, la cause
+                est le réseau, Docker ou le pare-feu ; s'il marche, la cause est du côté de nono.
+  (défaut)      sous nono, deux chemins :
+                - le TUNNEL (HTTPS_PROXY de nono) : CONNECT, TLS (certificat de nono, fourni par SSL_CERT_FILE),
+                  puis l'appel déclaré ; nono peut refuser un appel non déclaré ;
+                - le RELAIS (<NOM>_BASE_URL) : l'appel déclaré, la clé étant ajoutée par nono.
+Chaque essai est écrit dans le fichier de détail (--detail) ; le JSON (--json) donne le résumé.
 
 Bibliothèque standard uniquement.
 """
@@ -39,6 +37,13 @@ def lire_entete(sock):
     return donnees.split(b"\r\n", 1)[0].decode(errors="replace")
 
 
+def code_http(ligne):
+    try:
+        return int(ligne.split()[1])
+    except (IndexError, ValueError):
+        return None
+
+
 def emetteur(cert):
     for rdn in cert.get("issuer", ()):
         for cle, valeur in rdn:
@@ -47,143 +52,143 @@ def emetteur(cert):
     return "?"
 
 
-def essai_tunnel(proxy, hote, chemin, delai):
-    """CONNECT via le proxy de nono, puis TLS, puis GET. Renvoie un dict avec le temps de chaque étape."""
-    r = {"chemin": "tunnel", "url": f"https://{hote}{chemin}"}
+def requete(methode, hote, chemin):
+    corps = b"{}" if methode in ("POST", "PUT", "PATCH") else b""
+    return (f"{methode} {chemin} HTTP/1.1\r\nHost: {hote}\r\nUser-Agent: sage-diagnostic\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(corps)}\r\nConnection: close\r\n\r\n").encode() + corps
+
+
+def essai_direct(hote, delai):
+    """Sans proxy : DNS, TCP, TLS, HTTP (GET /), chronométrés."""
+    r = {"t0": time.time()}
+    t0 = time.monotonic()
+    etape = "résolution DNS"
+    try:
+        socket.getaddrinfo(hote, 443, type=socket.SOCK_STREAM)
+        etape = "connexion TCP"
+        s = socket.create_connection((hote, 443), timeout=delai)
+        etape = "poignée de main TLS"
+        tls = ssl.create_default_context().wrap_socket(s, server_hostname=hote)
+        etape = "réponse HTTP"
+        tls.sendall(requete("GET", hote, "/"))
+        r["http"] = code_http(lire_entete(tls))
+        tls.close()
+        r["ok"] = True
+    except (OSError, ssl.SSLError) as e:
+        r["ok"] = False
+        r["erreur"] = f"bloqué à l'étape « {etape} » : {type(e).__name__} {e}"
+    r["duree"] = round(time.monotonic() - t0, 2)
+    return r
+
+
+def essai_tunnel(proxy, hote, methode, chemin, delai):
+    """CONNECT par le proxy de nono, TLS, puis l'appel déclaré."""
+    r = {}
     p = urllib.parse.urlparse(proxy)
     t0 = time.monotonic()
-    etape = "connexion au proxy local"
+    etape = "connexion au relais local de nono"
     try:
         s = socket.create_connection((p.hostname, p.port), timeout=delai)
         entetes = f"CONNECT {hote}:443 HTTP/1.1\r\nHost: {hote}:443\r\n"
         if p.username:
             jeton = base64.b64encode(f"{urllib.parse.unquote(p.username)}:{urllib.parse.unquote(p.password or '')}".encode()).decode()
             entetes += f"Proxy-Authorization: Basic {jeton}\r\n"
-        etape = "réponse du proxy au CONNECT"
+        etape = "réponse de nono au CONNECT"
         s.sendall((entetes + "\r\n").encode())
         ligne = lire_entete(s)
-        r["connect"] = ligne
-        r["t_connect"] = round(time.monotonic() - t0, 2)
-        if " 200" not in ligne:
-            r["resultat"] = f"proxy refuse : {ligne}"
+        if code_http(ligne) != 200:
+            r.update(ok=False, erreur=f"nono refuse d'ouvrir le tunnel : {ligne}")
             return r
         etape = "poignée de main TLS"
-        ctx = ssl.create_default_context()          # tient compte de SSL_CERT_FILE si nono le fournit
+        ctx = ssl.create_default_context()          # tient compte de SSL_CERT_FILE, fourni par nono
         tls = ctx.wrap_socket(s, server_hostname=hote)
-        r["t_tls"] = round(time.monotonic() - t0, 2)
-        r["certificat_signe_par"] = emetteur(tls.getpeercert())
-        r["tls"] = tls.version()
-        etape = "réponse HTTP du serveur"
-        tls.sendall(f"GET {chemin} HTTP/1.1\r\nHost: {hote}\r\nUser-Agent: sage-diagnostic\r\nConnection: close\r\n\r\n".encode())
-        r["http"] = lire_entete(tls)
-        r["t_http"] = round(time.monotonic() - t0, 2)
-        r["resultat"] = "OK"
+        r["certificat"] = emetteur(tls.getpeercert())
+        etape = "réponse à l'appel"
+        tls.sendall(requete(methode, hote, chemin))
+        r["http"] = code_http(lire_entete(tls))
         tls.close()
+        r["ok"] = True
     except (OSError, ssl.SSLError) as e:
-        r["resultat"] = f"BLOQUÉ à l'étape « {etape} » après {round(time.monotonic() - t0, 2)} s : {type(e).__name__} {e}"
+        r.update(ok=False, erreur=f"bloqué à l'étape « {etape} » : {type(e).__name__} {e}")
+    finally:
+        r["duree"] = round(time.monotonic() - t0, 2)
     return r
 
 
-def essai_direct(hote, chemin, delai):
-    """Sans proxy : DNS, TCP, TLS, HTTP, chronométrés séparément."""
-    r = {"chemin": "direct (sans nono)", "url": f"https://{hote}{chemin}"}
+def essai_relais(base, methode, chemin, jeton, delai):
+    """L'appel déclaré par <NOM>_BASE_URL : nono remplace le jeton par la vraie clé."""
+    r = {}
     t0 = time.monotonic()
-    etape = "résolution DNS"
-    try:
-        adresses = sorted({ai[4][0] for ai in socket.getaddrinfo(hote, 443, type=socket.SOCK_STREAM)})
-        r["adresses"] = adresses
-        r["t_dns"] = round(time.monotonic() - t0, 2)
-        etape = "connexion TCP"
-        s = socket.create_connection((hote, 443), timeout=delai)
-        r["ip_utilisee"] = s.getpeername()[0]
-        r["t_tcp"] = round(time.monotonic() - t0, 2)
-        etape = "poignée de main TLS"
-        tls = ssl.create_default_context().wrap_socket(s, server_hostname=hote)
-        r["t_tls"] = round(time.monotonic() - t0, 2)
-        r["certificat_signe_par"] = emetteur(tls.getpeercert())
-        etape = "réponse HTTP du serveur"
-        tls.sendall(f"GET {chemin} HTTP/1.1\r\nHost: {hote}\r\nUser-Agent: sage-diagnostic\r\nConnection: close\r\n\r\n".encode())
-        r["http"] = lire_entete(tls)
-        r["t_http"] = round(time.monotonic() - t0, 2)
-        r["resultat"] = "OK"
-        tls.close()
-    except (OSError, ssl.SSLError) as e:
-        r["resultat"] = f"BLOQUÉ à l'étape « {etape} » après {round(time.monotonic() - t0, 2)} s : {type(e).__name__} {e}"
-    return r
-
-
-def essai_broker(base, chemin, jeton, delai):
-    r = {"chemin": "broker", "url": base.rstrip("/") + chemin}
-    t0 = time.monotonic()
-    req = urllib.request.Request(r["url"], headers={"Authorization": f"Bearer {jeton}"})
+    corps = b"{}" if methode in ("POST", "PUT", "PATCH") else None
+    req = urllib.request.Request(base.rstrip("/") + chemin, data=corps, method=methode,
+                                 headers={"Authorization": f"Bearer {jeton}", "Content-Type": "application/json"})
     ouvreur = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with ouvreur.open(req, timeout=delai) as rep:
             r["http"] = rep.status
-        r["resultat"] = "OK"
+        r["ok"] = True
     except urllib.error.HTTPError as e:
         r["http"] = e.code
-        r["resultat"] = "OK (le LLM a répondu)"
+        r["ok"] = True                              # une réponse est revenue ; le kit dit qui l'a donnée
     except (urllib.error.URLError, OSError) as e:
-        r["resultat"] = f"BLOQUÉ : {getattr(e, 'reason', e)}"
-    r["t_total"] = round(time.monotonic() - t0, 2)
+        r.update(ok=False, erreur=f"pas de réponse : {getattr(e, 'reason', e)}")
+    r["duree"] = round(time.monotonic() - t0, 2)
     return r
+
+
+def resume(essais):
+    ok = [e for e in essais if e.get("ok")]
+    codes = sorted({e.get("http") for e in ok if e.get("http") is not None})
+    return {"essais": len(essais), "reussis": len(ok),
+            "duree_moyenne": round(sum(e["duree"] for e in ok) / len(ok), 2) if ok else None,
+            "codes": codes, "certificat": next((e["certificat"] for e in ok if e.get("certificat")), None),
+            "erreur": next((e["erreur"] for e in essais if not e.get("ok")), None)}
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("--hote", required=True, help="hôte du LLM, ex. api.scaleway.ai")
-    a.add_argument("--nom-credential", default="scaleway")
-    a.add_argument("--variable-secret", default="SCALEWAY_API_KEY")
-    a.add_argument("--essais", type=int, default=5)
+    a.add_argument("--hote", required=True, help="hôte du LLM, ex. api.mistral.ai")
+    a.add_argument("--action", default="GET /v1/models", help="l'appel déclaré dans la fiche, ex. « POST /v1/chat/completions »")
+    a.add_argument("--nom-credential", default="")
+    a.add_argument("--variable-secret", default="")
+    a.add_argument("--essais", type=int, default=3)
     a.add_argument("--delai", type=float, default=15.0)
-    a.add_argument("--json", default=None)
-    a.add_argument("--sans-nono", action="store_true", help="mesure témoin : accès direct, sans proxy")
+    a.add_argument("--json", required=True)
+    a.add_argument("--detail", required=True)
+    a.add_argument("--sans-nono", action="store_true", help="mesure témoin : accès direct, sans nono")
     a = a.parse_args()
+    methode, _, chemin = a.action.partition(" ")
+    chemin = (chemin or "/").replace("*", "test")
 
-    resultats = []
+    sortie, detail = {}, []
     if a.sans_nono:
-        print("Réseau du bac à sable, SANS nono (témoin) :")
-        for chemin in ("/", "/v1/models"):
-            for i in range(a.essais):
-                r = essai_direct(a.hote, chemin, a.delai)
-                resultats.append(r)
-                print(f"  direct {chemin:<11} essai {i + 1} : {r['resultat']}"
-                      + (f"  [DNS {r.get('t_dns')} s · TCP {r.get('t_tcp')} s · TLS {r.get('t_tls')} s · HTTP {r.get('t_http')} s"
-                         f" · IP {r.get('ip_utilisee')} parmi {r.get('adresses')}]" if r["resultat"] == "OK" else ""))
-                time.sleep(1)
-        if a.json:
-            with open(a.json, "w", encoding="utf-8") as f:
-                json.dump({"date": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "resultats": resultats}, f, ensure_ascii=False, indent=2)
-        return
-
-    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
-    base = os.environ.get(f"{a.nom_credential.upper()}_BASE_URL")
-    print("Environnement vu par l'appli dans le bac à sable :")
-    print(f"  HTTPS_PROXY        : {'présent' if proxy else 'ABSENT'}")
-    print(f"  {a.nom_credential.upper()}_BASE_URL : {base or 'ABSENT'}")
-    print(f"  SSL_CERT_FILE      : {os.environ.get('SSL_CERT_FILE', '(non défini)')}")
-    print(f"  délai par essai    : {a.delai} s, {a.essais} essai(s) par chemin\n")
-
-    if proxy:
-        for chemin in ("/", "/v1/models"):
-            for i in range(a.essais):
-                r = essai_tunnel(proxy, a.hote, chemin, a.delai)
-                resultats.append(r)
-                print(f"  tunnel {chemin:<11} essai {i + 1} : {r['resultat']}"
-                      + (f"  [CONNECT {r.get('t_connect')} s · TLS {r.get('t_tls')} s · HTTP {r.get('t_http')} s"
-                         f" · certificat signé par : {r.get('certificat_signe_par')}]" if r["resultat"] == "OK" else ""))
-                time.sleep(1)
-    if base:
-        for i in range(a.essais):
-            r = essai_broker(base, "/v1/models", os.environ.get(a.variable_secret, ""), a.delai)
-            resultats.append(r)
-            print(f"  broker /v1/models  essai {i + 1} : {r['resultat']} (HTTP {r.get('http', '-')}, {r['t_total']} s)")
-            time.sleep(1)
-
-    if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"date": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "resultats": resultats}, f, ensure_ascii=False, indent=2)
+        essais = [essai_direct(a.hote, a.delai) for _ in range(a.essais)]
+        detail += [{"chemin": "direct, sans nono", **e} for e in essais]
+        sortie["direct"] = resume(essais)
+    else:
+        if not a.nom_credential or not a.variable_secret:
+            raise SystemExit("--nom-credential et --variable-secret sont nécessaires sans --sans-nono")
+        proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+        base = os.environ.get(f"{a.nom_credential.upper()}_BASE_URL")
+        sortie["environnement"] = {"proxy": bool(proxy), "base_url": bool(base),
+                                   "certificat_nono": bool(os.environ.get("SSL_CERT_FILE"))}
+        if proxy:
+            essais = []
+            for _ in range(a.essais):
+                essais.append(essai_tunnel(proxy, a.hote, methode, chemin, a.delai)); time.sleep(0.5)
+            detail += [{"chemin": f"tunnel {methode} {chemin}", **e} for e in essais]
+            sortie["tunnel"] = resume(essais)
+        if base:
+            essais = []
+            for _ in range(a.essais):
+                essais.append(essai_relais(base, methode, chemin, os.environ.get(a.variable_secret, ""), a.delai)); time.sleep(0.5)
+            detail += [{"chemin": f"relais {methode} {chemin}", **e} for e in essais]
+            sortie["relais"] = resume(essais)
+    with open(a.json, "w", encoding="utf-8") as f:
+        json.dump(sortie, f, ensure_ascii=False, indent=2)
+    with open(a.detail, "a", encoding="utf-8") as f:
+        for e in detail:
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

@@ -126,6 +126,8 @@ charger_appli() {
     [ -n "${!v:-}" ] || manquants+=("$v")
   done
   [ "${#manquants[@]}" -eq 0 ] || env_casse "réglage(s) à remplir : ${manquants[*]}"
+  for v in APP_IMAGE_BASE APP_COMMANDE LLM_HOST LLM_UPSTREAM; do [[ "${!v}" != *"À REMPLIR"* ]] || manquants+=("$v"); done
+  [ "${#manquants[@]}" -eq 0 ] || env_casse "réglage(s) encore « [À REMPLIR] » : ${manquants[*]}"
   # Taille de /tmp (en mémoire) : facultatif, 256m par défaut (les descriptions d'avant le 25/11 ne l'ont pas)
   TMP_LIMIT="${TMP_LIMIT:-256m}"
   [[ "$TMP_LIMIT" =~ ^[0-9]+[mg]$ ]] || env_casse "TMP_LIMIT doit ressembler à 256m ou 1g (vaut '$TMP_LIMIT')"
@@ -470,6 +472,21 @@ compose_demo() {
 }
 
 # reseau_cage : nom Docker du réseau de l'appli (projet compose sage-<appli>, réseau « reseau-cage »)
+# L'outil de contrôle (image partagée par tous les jumeaux) doit venir du kit installé : une livraison
+# qui change ses scripts sans redéployer d'agent laisserait sinon l'ancien outil. On le reconstruit
+# seulement si son empreinte (scripts du kit) a changé ; le cache Docker rend cela rapide.
+empreinte_controle() { cat "$RACINE"/cage/controle/* "$RACINE"/cage/entrypoint.sh 2>/dev/null | sha256sum | cut -c1-16; }
+outil_controle_a_jour() {
+  local f="$VARLIB_DIR/image-controle.empreinte" e; e="$(empreinte_controle)"
+  if docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 && [ "$(cat "$f" 2>/dev/null)" = "$e" ]; then return 0; fi
+  info "l'outil de contrôle vient d'une autre version du kit : reconstruction (quelques secondes)…"
+  local detail; detail="$(journal_detail controle-image)"
+  compose --profile controle build controle >>"$detail" 2>&1 \
+    || erreur "reconstruction de l'outil de contrôle impossible (détail : $detail)" "sudo sage deployer $APP_NOM"
+  install -d -m 755 "$VARLIB_DIR"; echo "$e" > "$f"
+  ok "outil de contrôle à jour"
+}
+
 reseau_cage() { echo "sage-${APP_NOM}_reseau-cage"; }
 # uid_hote_de <uid> : l'utilisateur de la VM qui correspond à <uid> dans un conteneur (isolation userns)
 uid_hote_de() {

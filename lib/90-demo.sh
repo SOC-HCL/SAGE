@@ -14,7 +14,7 @@ charger_appli "${1:-}"
 [ "$MODE" = "test" ] || erreur "la démo (agent « sans bac à sable », clé en clair) n'existe qu'en mode test ; en prod : sudo sage controler $APP_NOM"
 
 titre "90 — Démo du bac à sable : $APP_NOM"
-docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 || erreur "image de contrôle absente : lancer d'abord « sudo sage deployer $APP_NOM »"
+outil_controle_a_jour
 
 # --- 1. Témoin sans bac à sable
 if [ "${2:-}" != "--sans-temoin" ]; then

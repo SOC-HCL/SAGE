@@ -13,56 +13,55 @@ source "$(dirname "$(readlink -f "$0")")/lib/commun.sh"
 # ====================================================================== AIDE
 aide() {
   cat <<EOF
-$(cat "$RACINE/VERSION" 2>/dev/null || echo sage) — toutes les commandes se lancent avec sudo
+SAGE $(cat "$RACINE/VERSION" 2>/dev/null || echo '?') — toutes les commandes se lancent avec sudo (ex. : sudo sage etat)
+Le détail d'une commande : sudo sage aide <commande>
 
 INSTALLER LA VM
-  sage tout [test|prod]          tout faire : installer + déployer toutes les applis + les contrôler
-  sage verifier [test|prod]      vérifier la VM (étape 00) — ne modifie rien
-  sage installer [test|prod]     réglages, Docker, isolation, rotation des journaux (étapes 00, 10, 20)
+  sage tout [test|prod]           tout faire : installer, déployer tous les agents, les contrôler
+  sage verifier [test|prod]       vérifier que la VM convient (ne modifie rien)
+  sage installer [test|prod]      préparer la VM : réglages, Docker, isolation, limite des journaux
 
 TENIR LA VM À JOUR
-  sage versions                  ce qui est installé et ce qui est disponible (kit, nono, Docker, Debian) — ne modifie rien
+  sage versions                   ce qui est installé et ce qui est disponible (ne modifie rien)
   sage maj [--sans-systeme] [--sans-nono] [--sans-porte]
-                                 mettre à jour les outils : Debian, Docker, nono, nginx de la porte d'entrée ;
-                                 reconstruire les bacs à sable ; contrôler tous les agents ; retour aux versions
-                                 précédentes de nono et nginx si un bac à sable ou la porte ne tient plus
+                                  mettre à jour Debian, Docker, nono et la porte d'entrée, puis tout recontrôler ;
+                                  revient en arrière tout seul si un bac à sable ne tient plus
 
-GÉRER LES APPLIS
+GÉRER LES AGENTS
   sage ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
-                                 tout en une commande : image, fiche, generer, clé, deployer, controler
-  sage nouvelle-appli <nom>      sans fiche : créer un fichier de réglages vide à remplir (/etc/sage/apps/<nom>.env)
-  sage generer <appli>           fabriquer le fichier de réglages <appli>.env à partir de la fiche <appli>.yaml
-  sage cle <appli> [flux]        déposer ou changer les clés d'API de l'agent, une par flux (saisie masquée)
-  sage secret <appli> [VARIABLE] [--nouveau|--afficher]
-                                 les secrets PROPRES à l'agent (son mot de passe…) : saisir, recréer, afficher
-  sage deployer [appli…]         construire, pare-feu, lancer (étapes 30, 40, 50) — sans nom : toutes
-  sage lancer <appli>            lancer une fois un agent « à la demande » dans son bac à sable, et voir ce qu'il affiche
-  sage demarrer <appli>          démarrer une appli permanente déjà déployée
-  sage arreter <appli>           arrêter une appli, ou interrompre un « lancer » en cours (rien n'est supprimé)
-  sage retirer <appli>           retirer une appli de la VM (garde réglages, clé, données, journaux)
-  sage desinstaller              enlever SAGE de la VM (sauvegarde dans /root d'abord ; Docker et images des fournisseurs gardés)
-  sage acces <appli> [--nouvelle-cle]
-                                 agent interrogé : son adresse par la porte d'entrée, ses actions et sa clé d'accès
-  sage certificat <cert> <cle>   installer le certificat de la porte d'entrée (fourni par les HCL)
+                                  ajouter ou mettre à jour un agent, en une commande, depuis sa fiche d'admission
+  sage cle <agent> [flux]         déposer ou changer la clé d'API de l'agent vers son LLM (saisie masquée)
+  sage secret <agent> [VARIABLE] [--nouveau|--afficher]
+                                  les secrets propres à l'agent (son mot de passe…) : saisir, recréer, afficher
+  sage acces <agent> [--nouvelle-cle]
+                                  l'adresse et la clé d'accès pour interroger l'agent ; --nouvelle-cle la change
+  sage deployer [agent…]          redéployer après un changement de réglages (sans nom : tous les agents)
+  sage lancer <agent>             lancer une fois un agent « à la demande » et voir ce qu'il affiche
+  sage demarrer <agent>           redémarrer un agent permanent
+  sage arreter <agent>            arrêter un agent (rien n'est supprimé)
+  sage retirer <agent>            retirer un agent de la VM (garde sa fiche, ses clés, ses données, ses journaux)
+  sage certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par les HCL)
+  sage desinstaller               enlever SAGE de la VM (sauvegarde dans /root d'abord)
+  sage generer <agent>            refabriquer le fichier de réglages depuis la fiche (ajouter le fait déjà)
+  sage nouvelle-appli <nom>       sans fiche : créer un fichier de réglages vide à remplir à la main
 
-OBSERVER ET PROUVER
-  sage etat                      tableau de bord : Docker, isolation, capacité de la VM, et pour chaque appli
-  sage journaux <appli> [lignes]  ce que l'appli affiche (ses messages, ses erreurs) et ses propres journaux ;
-                                 agent à la demande : son dernier lancement ; à la fin, ce que le bac à sable a refusé
-  sage traces <appli>            pour le SOC : refus du pare-feu, sessions nono, rapports, déploiements
-  sage diagnostic-llm <appli>    mesurer pas à pas l'accès de l'appli à son LLM (VM, réseau du bac à sable, nono)
+OBSERVER
+  sage etat [agent]               tableau de bord de la VM et des agents ; avec un nom : le détail d'un agent
+  sage journaux <agent> [lignes]  pour le déploiement : ce que l'agent affiche, et ce qu'il faut ajouter à sa fiche
+  sage traces <agent>             journaux de sécurité, pour le SOC : ce qui a été tenté et bloqué, contrôles, appels
+  sage diagnostic-llm <agent>     vérifier en 5 étapes le chemin de l'agent jusqu'à son LLM
 
-L'AGENT INFILTRÉ (conteneur jumeau : mêmes règles que l'appli, sans la toucher)
-  sage controler [appli] [options]  toutes les attaques, rapport daté (test et prod)
-                                       options : --categorie reseau,secrets · --test R04,S05 · --sauf X06 · --lourd
-  sage infiltrer <appli>         un terminal DANS le bac à sable, pour essayer à la main (« agent aide »)
-  sage attaques                  le catalogue : doit être BLOQUÉE / PERMISE, gravité (ne lance rien)
-  sage demo [appli] [--sans-temoin]  la démo avant / après : sans bac à sable, puis dans le bac à sable (mode test)
+PROUVER (l'agent infiltré : un jumeau de l'agent, mêmes règles, sans le toucher)
+  sage controler [agent] [options]
+                                  lancer toutes les attaques et écrire un rapport daté
+                                  options : --categorie reseau,secrets · --test R04,S05 · --sauf X06 · --lourd
+  sage demo [agent] [--sans-temoin]
+                                  la démonstration : les attaques sans bac à sable, puis dans le bac à sable (mode test)
+  sage infiltrer <agent>          ouvrir un terminal dans le bac à sable pour essayer à la main
+  sage attaques                   la liste des attaques et ce qui doit être bloqué ou permis (ne lance rien)
 
-  sage aide [action]             cette aide, ou le détail d'une action (ex. : sudo sage aide retirer)
-
-RÉGLAGES : $ETC_DIR/sage.conf (la VM) et $APPS_DIR/<appli>.yaml (la fiche d'un agent : la seule à modifier ; le .env en est fabriqué)
-Le kit ($RACINE) ne se modifie jamais : il est remplacé en bloc à chaque mise à jour.
+RÉGLAGES : $ETC_DIR/sage.conf (la VM) et $APPS_DIR/<agent>.yaml (la fiche d'un agent, la seule à modifier)
+Le kit ($RACINE) ne se modifie jamais : il est remplacé en bloc à chaque livraison.
 EOF
 }
 
@@ -253,10 +252,11 @@ EOF
     ;;
     etat) cat <<'EOF'
 sudo sage etat
-  Le tableau de bord : version et mode, Docker, isolation, rotation des journaux ; puis pour chaque
-  appli : conteneur, pare-feu, clés (absente / démo / déposée), dernier rapport ; puis la porte
-  d'entrée (en marche ou non, version de nginx, date d'expiration du certificat). Ne modifie rien.
-  Vue Docker brute : sudo docker ps (les bacs à sable sage-…, la porte sage-porte).
+  Le tableau de bord de la VM : Docker et isolation, mémoire, puis un tableau des agents
+  (état, clés, adresse par la porte, dernier contrôle), puis « À faire » : chaque problème
+  avec la commande qui le règle. Enfin la porte d'entrée et son certificat. Ne modifie rien.
+sudo sage etat <agent>
+  Le détail d'un agent : conteneur, pare-feu, chaque clé et secret, porte, limites, dernier contrôle.
 EOF
     ;;
     journaux) cat <<'EOF'
@@ -272,22 +272,28 @@ sudo sage journaux <appli> [lignes]
 EOF
     ;;
     traces) cat <<'EOF'
-sudo sage traces <appli>
-  Ce que le SOC peut exploiter, pour cette appli : refus du pare-feu (24 dernières heures),
-  sessions enregistrées par nono, appels reçus par la porte d'entrée (agent interrogé, 24 h),
-  derniers rapports de contrôle et de démo, derniers déploiements. Ne modifie rien.
+sudo sage traces <agent>
+  Les journaux de sécurité de l'agent, pour le SOC. Ne modifie rien. Dans l'ordre :
+  - ce que l'agent a tenté hors de sa fiche (journal de nono et pare-feu), avec la ligne à
+    ajouter à la fiche si c'est un oubli ;
+  - les refus du pare-feu sur 24 h (ceux de l'agent, et ceux des attaques du contrôle) ;
+  - les 5 derniers contrôles (✔ ou ✘ et le nombre d'échecs) ;
+  - les appels reçus par la porte d'entrée sur 24 h : transmis, refusés et pourquoi ;
+  - où sont les preuves (sessions nono, rapports, journaux du kit).
   Tous les appels de la porte : sudo docker logs sage-porte
 EOF
     ;;
     diagnostic-llm) cat <<'EOF'
 sudo sage diagnostic-llm <appli>
-  Mesure, sans rien modifier, comment l'appli joint son LLM, en 3 temps :
-   1. sur la VM : adresses du LLM (IPv4 et IPv6), adresse autorisée par le pare-feu, MTU, réponse du LLM ;
-   2. sur le réseau du bac à sable SANS nono (témoin) : DNS, TCP, TLS, réponse HTTP, chronométrés ;
-   3. DANS le bac à sable, sous nono : tunnel direct (étape par étape, et qui signe le certificat) et broker.
-  Lecture : si 2 est instable → réseau, Docker ou pare-feu ; si 2 est stable et 3 instable → nono.
-  Les mesures 2 et 3 se font dans le conteneur jumeau (mêmes règles que l'appli) : l'appli n'est pas touchée.
-  Rapport et journaux détaillés de nono dans /var/log/sage/<appli>/rapports/.
+  Vérifie, sans rien modifier, le chemin de l'appli jusqu'à son LLM, et répond en 5 lignes :
+   1. la VM joint le LLM ;  2. le pare-feu laisse passer ses adresses actuelles ;
+   3. depuis le bac à sable, SANS nono (témoin) ;  4. par le relais de nono ;
+   5. l'appel déclaré dans la fiche (ex. POST /v1/chat/completions), la clé étant ajoutée par nono :
+      acceptée, refusée (clé à changer), refusée par nono (action à revoir dans la fiche) ou LLM en panne.
+  Puis une conclusion : la route fonctionne, ou l'étape où ça casse, avec quoi faire.
+  Lecture : si 3 échoue → réseau, Docker ou pare-feu ; si 3 passe et 4 ou 5 échoue → nono ou la fiche.
+  Les mesures se font dans le conteneur jumeau (mêmes règles que l'appli) : l'appli n'est pas touchée.
+  Détail de chaque essai et journal de nono dans /var/log/sage/<appli>/rapports/.
 EOF
     ;;
     demo) cat <<'EOF'
@@ -462,7 +468,7 @@ nouvelle_appli() {
     changer_applis "$(echo "$APPLIS $nom" | xargs)"
     ok "ajoutée à APPLIS dans $CONFIG"
   fi
-  info "à faire : remplir APP_IMAGE_BASE et APP_COMMANDE ([À REMPLIR]) : sudo nano $f"
+  info "à faire : remplir APP_IMAGE_BASE, APP_COMMANDE et le LLM (LLM_HOST, LLM_UPSTREAM) — les [À REMPLIR] : sudo nano $f"
   info "puis : sudo sage cle $nom   et   sudo sage deployer $nom"
 }
 
@@ -550,21 +556,21 @@ cle() {
     f="$(cle_fichier "$i")"; n="$(cle_nom "$i")"; h="FLUX_${i}_HOTE"; h="${!h}"
     if [ "${#liste[@]}" -gt 1 ]; then
       read -rsp "Clé d'API du flux $n ($h) pour $APP_NOM (saisie masquée, Entrée = garder l'actuelle) : " saisie; echo
-      if [ -z "$saisie" ]; then info "flux $n : clé gardée"; continue; fi
+      if [ -z "$saisie" ]; then info "clé « $n » : gardée"; continue; fi
     else
       read -rsp "Clé d'API du flux $n ($h) pour $APP_NOM (saisie masquée) : " saisie; echo
       [ -n "$saisie" ] || erreur "clé vide : rien n'a été changé" "relancer et coller la clé (elle ne s'affiche pas pendant la saisie)"
     fi
-    [ "$saisie" != "$CLE_DEMO" ] || [ "$MODE" = "test" ] || erreur "clé de démo refusée en mode prod" "coller la vraie clé fournie par le service (Scaleway, Mistral…)"
+    [ "$saisie" != "$CLE_DEMO" ] || [ "$MODE" = "test" ] || erreur "clé de démo refusée en mode prod" "coller la vraie clé fournie par le fournisseur du LLM"
     ( umask 077; printf '%s' "$saisie" > "$f" )
     unset saisie
     chown "$u:$u" "$f"; chmod 400 "$f"
-    ok "flux $n : clé enregistrée dans $f ($(wc -c < "$f") caractères, droits 400, jamais affichée)"
+    ok "clé « $n » enregistrée ($(wc -c < "$f") caractères, lisible par l'agent seul, jamais affichée)"
     install -d -m 750 "$VARLOG_DIR/deploiements"
     echo "$(date -Is) clé changée pour $APP_NOM (flux $n) par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/cles.log"
     changees=$((changees + 1))
   done
-  [ "$changees" -eq 0 ] || info "pour qu'elle(s) soi(en)t prise(s) en compte : sudo sage deployer $APP_NOM"
+  [ "$changees" -eq 0 ] || info "l'agent la prendra à son redémarrage : sudo sage deployer $APP_NOM"
 }
 
 secret() {
@@ -1118,11 +1124,11 @@ retirer() {
   read -rp "Retirer $APP_NOM de la VM (conteneur, réseau, pare-feu) ? Retaper son nom pour confirmer : " reponse
   [ "$reponse" = "$APP_NOM" ] || erreur "confirmation incorrecte : rien n'a été fait" "relancer et retaper exactement le nom de l'agent ($APP_NOM)"
   hors_service
-  info "gardés : $APP_ENV, $SECRETS_DIR/$APP_NOM, $VARLIB_DIR/$APP_NOM, $VARLOG_DIR/$APP_NOM"
-  info "image gardée : $APP_IMAGE (sudo docker image rm $APP_IMAGE pour libérer la place)"
-  info "pour la remettre : sudo sage deployer $APP_NOM (et la rajouter à APPLIS)"
+  info "gardés : sa fiche et ses réglages ($APPS_DIR), ses clés, ses données ($VARLIB_DIR/$APP_NOM), ses journaux ($VARLOG_DIR/$APP_NOM)"
+  info "image gardée : $APP_IMAGE (pour libérer la place : sudo docker image rm $APP_IMAGE)"
+  info "pour le remettre : sudo sage ajouter <sa fiche.yaml>"
   install -d -m 750 "$VARLOG_DIR/deploiements"
-  echo "$(date -Is) appli $APP_NOM retirée par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/actions.log"
+  echo "$(date -Is) agent $APP_NOM retiré par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/actions.log"
 }
 
 # desinstaller : enlève SAGE de la VM (agents, porte, pare-feu, services, images du kit, kit et dossiers),
@@ -1305,73 +1311,145 @@ acces() {
 }
 
 # ====================================================================== OBSERVER ET PROUVER
+# date_rapport <fichier> : « 10/12 13:13 » d'après le nom (controle-20261210-131304.json, 20261210-131116-tout.log)
+date_rapport() {
+  local b; b="$(basename "$1")"; b="$(grep -oE '[0-9]{8}-[0-9]{6}' <<<"$b" | head -n1)"
+  [ -n "$b" ] && echo "${b:6:2}/${b:4:2} ${b:9:2}:${b:11:2}" || echo "?"
+}
+
+# sous_titre <texte> : un intertitre dans une commande (le titre « === … === » reste pour la commande elle-même)
+sous_titre() { echo; echo "  ${C_GRAS}$1${C_NORMAL}"; }
+
+# case_ <largeur> <couleur> <texte> : une case de tableau alignée (la couleur ne compte pas dans la largeur)
+case_() {
+  local LC_ALL=C.UTF-8 n
+  n=$(( $1 - ${#3} )); [ "$n" -gt 0 ] || n=0
+  printf '%s%s%*s%s' "$2" "$3" "$n" "" "${2:+$C_NORMAL}"
+}
+
+# etat_ligne : une ligne du tableau de « etat » pour l'agent chargé, puis ses problèmes (« P|marque|texte »)
+etat_ligne() {
+  local etat cle porte ctrl c_etat="" c_cle="" c_porte="" c_ctrl="" i f demo=() absente=() conteneur dernier e
+  conteneur="$(compose ps -a --format '{{.State}}' cage 2>/dev/null | head -n1)"
+  if [[ " $APPLIS " != *" $APP_NOM "* ]]; then etat="· retiré"
+  elif [ "$RESTART_POLICY" = "no" ]; then etat="· à la demande"
+  elif [ "$conteneur" = "running" ]; then etat="✔ en marche"; c_etat="$C_VERT"
+  else etat="✘ ${conteneur:-absent}"; c_etat="$C_ROUGE"; echo "P|✘|conteneur ${conteneur:-absent} → sudo sage demarrer $APP_NOM (cause : sudo sage journaux $APP_NOM)"; fi
+  for ((i = 1; i <= FLUX_NB; i++)); do
+    f="$(cle_fichier "$i")"
+    if [ ! -s "$f" ]; then absente+=("$(cle_nom "$i")"); elif cle_demo "$f"; then demo+=("$(cle_nom "$i")"); fi
+  done
+  if [ "$FLUX_NB" -eq 0 ]; then cle="—"
+  elif [ "${#absente[@]}" -gt 0 ]; then cle="✘ absente"; c_cle="$C_ROUGE"; echo "P|✘|clé d'API absente → sudo sage cle $APP_NOM"
+  elif [ "${#demo[@]}" -gt 0 ]; then cle="⚠ démo (${#demo[@]})"; c_cle="$C_JAUNE"; echo "P|⚠|clé de démo : l'appel réel au LLM n'est pas prouvé → sudo sage cle $APP_NOM"
+  elif [ "$FLUX_NB" -eq 1 ]; then cle="✔ déposée"; c_cle="$C_VERT"
+  else cle="✔ $FLUX_NB déposées"; c_cle="$C_VERT"; fi
+  if [ -z "$ENTRANT_PORT" ]; then porte="—"
+  elif [ -s "$PORTE_DIR/cles/$APP_NOM" ]; then porte="/$APP_NOM/"
+  else porte="✘ sans clé"; c_porte="$C_ROUGE"; echo "P|✘|interrogé, mais sans clé d'accès → sudo sage deployer $APP_NOM"; fi
+  iptables -S "SAGE-${APP_NOM:0:15}" >/dev/null 2>&1 || echo "P|✘|pare-feu absent → sudo sage deployer $APP_NOM"
+  if [ -n "$AGENT_SECRETS" ]; then
+    local x v; IFS=';' read -r -a _l <<< "$AGENT_SECRETS"
+    for x in "${_l[@]}"; do v="${x%%:*}"; [ -s "$SECRETS_AGENT/$v" ] || echo "P|✘|secret propre $v absent → sudo sage deployer $APP_NOM"; done
+  fi
+  # shellcheck disable=SC2012
+  dernier="$(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n1 || true)"
+  if [ -z "$dernier" ]; then ctrl="⚠ jamais"; c_ctrl="$C_JAUNE"; echo "P|⚠|jamais contrôlé → sudo sage controler $APP_NOM"
+  else
+    e="$(jq -r '.echecs' "$dernier" 2>/dev/null || echo '?')"
+    if [ "$e" = 0 ]; then ctrl="✔ $(date_rapport "$dernier")"; c_ctrl="$C_VERT"
+    else ctrl="✘ $(date_rapport "$dernier"), $e échec(s)"; c_ctrl="$C_ROUGE"; echo "P|✘|dernier contrôle en échec → sudo sage controler $APP_NOM"; fi
+  fi
+  echo "L|  $(case_ 18 "" "$APP_NOM") $(case_ 16 "$c_etat" "$etat") $(case_ 20 "$c_cle" "$cle") $(case_ 14 "$c_porte" "$porte") $(case_ 1 "$c_ctrl" "$ctrl")"
+}
+
+# etat_detail : tout ce qu'on sait d'un agent (sudo sage etat <agent>)
+etat_detail() {
+  local i f x v dernier
+  titre "État de $APP_NOM — image $APP_IMAGE, réseau $CAGE_SUBNET"
+  [[ " $APPLIS " == *" $APP_NOM "* ]] || info "pas dans APPLIS (retiré, ou pas encore ajouté)"
+  if [ "$RESTART_POLICY" = "no" ]; then info "lancé à la demande (sudo sage lancer $APP_NOM) : rien ne tourne entre deux lancements"
+  elif [ "$(compose ps -a --format '{{.State}}' cage 2>/dev/null | head -n1)" = "running" ]; then ok "en marche"
+  else ko "arrêté → sudo sage demarrer $APP_NOM (cause : sudo sage journaux $APP_NOM)"; fi
+  if iptables -S "SAGE-${APP_NOM:0:15}" >/dev/null 2>&1; then ok "pare-feu actif"; else ko "pare-feu absent → sudo sage deployer $APP_NOM"; fi
+  for ((i = 1; i <= FLUX_NB; i++)); do
+    f="$(cle_fichier "$i")"
+    if [ ! -s "$f" ]; then ko "clé « $(cle_nom "$i") » absente → sudo sage deployer $APP_NOM"
+    elif cle_demo "$f"; then avert "clé « $(cle_nom "$i") » : clé de démo → sudo sage cle $APP_NOM $(cle_nom "$i")"
+    else ok "clé « $(cle_nom "$i") » déposée"; fi
+  done
+  if [ -n "$AGENT_SECRETS" ]; then
+    IFS=';' read -r -a _l <<< "$AGENT_SECRETS"
+    for x in "${_l[@]}"; do v="${x%%:*}"; if [ -s "$SECRETS_AGENT/$v" ]; then ok "secret propre $v présent"; else ko "secret propre $v absent → sudo sage deployer $APP_NOM"; fi; done
+  fi
+  if [ -n "$ENTRANT_PORT" ]; then
+    if [ -s "$PORTE_DIR/cles/$APP_NOM" ]; then ok "interrogé par la porte d'entrée : /$APP_NOM/ → son port $ENTRANT_PORT (adresse et clé : sudo sage acces $APP_NOM)"
+    else ko "interrogé, mais sans clé d'accès → sudo sage deployer $APP_NOM"; fi
+  fi
+  info "limites : mémoire $MEM_LIMIT, $CPU_LIMIT CPU, $PIDS_LIMIT processus, /tmp $TMP_LIMIT"
+  # shellcheck disable=SC2012
+  dernier="$(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n1 || true)"
+  if [ -n "$dernier" ]; then info "dernier contrôle : $(date_rapport "$dernier"), $(jq -r '.echecs' "$dernier") échec(s) ($dernier)"
+  else avert "jamais contrôlé → sudo sage controler $APP_NOM"; fi
+  info "ce qu'il a tenté, ce qui a été bloqué : sudo sage traces $APP_NOM"
+}
+
 etat() {
   charger_config
-  titre "État — $(cat "$RACINE/VERSION" 2>/dev/null || echo sage) — mode $MODE"
-  info "réglages : $CONFIG — applis déclarées : ${APPLIS:-aucune}"
+  if [ -n "${1:-}" ]; then charger_appli "$1"; etat_detail; return 0; fi
+  titre "État de la VM — kit $(cat "$RACINE/VERSION" 2>/dev/null || echo '?') — mode $MODE"
   if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
-    ok "Docker $(docker version --format '{{.Server.Version}}')"
-    if isolation_active; then ok "isolation userns active"; else ko "isolation userns NON active"; fi
-    info "rotation des journaux Docker : $(jq -r '(.["log-opts"]["max-size"] // "non réglée") + " × " + (.["log-opts"]["max-file"] // "-")' /etc/docker/daemon.json 2>/dev/null || echo 'non réglée')"
+    local rot; rot="$(jq -r '(.["log-opts"]["max-size"] // "?") + " × " + (.["log-opts"]["max-file"] // "?")' /etc/docker/daemon.json 2>/dev/null || echo 'non réglés')"
+    if isolation_active; then ok "Docker $(docker version --format '{{.Server.Version}}'), isolation des conteneurs active, journaux Docker limités ($rot)"
+    else ko "Docker $(docker version --format '{{.Server.Version}}') : isolation des conteneurs NON active → sudo sage installer"; fi
   else
-    ko "Docker absent ou arrêté"
+    ko "Docker absent ou arrêté → sudo sage installer"
     return 0
   fi
   capacite_vm
   local perm=0 n p m
   while read -r n p m; do [ "$p" = "oui" ] && perm=$(( perm + m )); done < <(APP_NOM="" limites_applis)
-  info "capacité : RAM $RAM_MO Mo, $CPU_VM CPU ; réserve système $RESERVE_MO Mo ; agents permanents $perm Mo / $DISPO_MO Mo ; en marche maintenant $(memoire_en_marche) Mo"
-  local a f
+  info "mémoire : $RAM_MO Mo et $CPU_VM CPU — $RESERVE_MO Mo gardés pour le système, $perm Mo réservés par les agents permanents (sur $DISPO_MO), $(memoire_en_marche) Mo utilisés en ce moment"
+
+  local a f sortie tableau="" problemes="" nb=0
   for f in "$APPS_DIR"/*.env; do
-    [ -e "$f" ] || { info "aucune appli décrite dans $APPS_DIR"; break; }
-    a="$(basename "$f" .env)"
-    ( charger_appli "$a" >/dev/null
-      echo
-      echo "  ${C_GRAS}$a${C_NORMAL}  (image $APP_IMAGE, réseau $CAGE_SUBNET)"
-      [[ " $APPLIS " == *" $a "* ]] || info "pas dans APPLIS (retirée, ou pas encore ajoutée)"
-      local conteneur; conteneur="$(compose ps -a --format '{{.State}}' cage 2>/dev/null | head -n1)"
-      if [ "$RESTART_POLICY" = "no" ]; then info "conteneur : rien à faire tourner (bac à sable de démonstration)"
-      elif [ "$conteneur" = "running" ]; then ok "conteneur : en marche"
-      else ko "conteneur : ${conteneur:-absent}"; fi
-      if iptables -S "SAGE-${APP_NOM:0:15}" >/dev/null 2>&1; then ok "pare-feu : actif"; else ko "pare-feu : absent"; fi
-      local i f
-      for ((i = 1; i <= FLUX_NB; i++)); do
-        f="$(cle_fichier "$i")"
-        if [ ! -s "$f" ]; then ko "clé du flux $(cle_nom "$i") : absente"
-        elif cle_demo "$f"; then avert "clé du flux $(cle_nom "$i") : démo"
-        else ok "clé du flux $(cle_nom "$i") : déposée"; fi
-      done
-      info "limites : mémoire $MEM_LIMIT, $CPU_LIMIT CPU, $PIDS_LIMIT processus, /tmp $TMP_LIMIT"
-      if [ -n "$AGENT_SECRETS" ]; then
-        local x v
-        IFS=';' read -r -a _l <<< "$AGENT_SECRETS"
-        for x in "${_l[@]}"; do v="${x%%:*}"; if [ -s "$SECRETS_AGENT/$v" ]; then ok "secret propre $v : présent"; else ko "secret propre $v : absent (sudo sage deployer $APP_NOM)"; fi; done
-      fi
-      if [ -n "$ENTRANT_PORT" ]; then
-        if [ -s "$PORTE_DIR/cles/$APP_NOM" ]; then ok "interrogé par la porte d'entrée : /$APP_NOM/ → port $ENTRANT_PORT (sudo sage acces $APP_NOM)"
-        else ko "interrogé, mais pas de clé d'accès : sudo sage deployer $APP_NOM"; fi
-      fi
-      # shellcheck disable=SC2012
-      local dernier; dernier="$(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n1 || true)"
-      if [ -n "$dernier" ]; then info "dernier contrôle : $(basename "$dernier") — $(jq -r '.echecs' "$dernier") échec(s)"
-      else info "aucun rapport"; fi ) || true
+    [ -e "$f" ] || break
+    a="$(basename "$f" .env)"; nb=$((nb + 1))
+    sortie="$( (charger_appli "$a" >/dev/null 2>&1 && etat_ligne) || echo "L|  $a : description illisible → sudo sage generer $a")"
+    tableau+="$(grep '^L|' <<<"$sortie" | cut -d'|' -f2- || true)"$'\n'
+    problemes+="$(grep '^P|' <<<"$sortie" | awk -F'|' -v a="$a" '{ print $2 " " a " : " $3 }' || true)"
+    grep -q '^P|' <<<"$sortie" && problemes+=$'\n'
   done
+  sous_titre "Agents ($nb)"
+  if [ "$nb" -eq 0 ]; then info "aucun agent : sudo sage ajouter <fiche.yaml>"
+  else
+    echo "  $(case_ 18 "" "agent") $(case_ 16 "" "état") $(case_ 20 "" "clés") $(case_ 14 "" "porte") dernier contrôle"
+    printf '%s' "$tableau"
+  fi
+  if [ -n "$(tr -d '\n' <<<"$problemes")" ]; then
+    sous_titre "À faire"
+    sed '/^$/d; s/^/    /' <<<"$problemes"
+  fi
+
   if docker ps -a --format '{{.Names}}' | grep -qx sage-porte; then
-    echo
-    echo "  ${C_GRAS}porte d'entrée${C_NORMAL}  (conteneur sage-porte, port ${PORTE_PORT} de la VM)"
-    if [ "$(docker inspect -f '{{.State.Running}}' sage-porte 2>/dev/null)" = "true" ]; then ok "en marche ($PORTE_IMAGE)"; else ko "arrêtée"; fi
+    sous_titre "Porte d'entrée (port $PORTE_PORT)"
+    local version; version="$(sed -n 's/.*nginx-unprivileged:\([0-9.]*\).*/\1/p' <<<"$PORTE_IMAGE")"
+    if [ "$(docker inspect -f '{{.State.Running}}' sage-porte 2>/dev/null)" = "true" ]; then ok "en marche (nginx ${version:-?})"; else ko "arrêtée → sudo sage deployer"; fi
     local c="$PORTE_DIR/tls/cert.pem" fin
     if [ -s "$c" ]; then
-      fin="$(openssl x509 -in "$c" -noout -enddate 2>/dev/null | cut -d= -f2)"
+      fin="$(date -d "$(openssl x509 -in "$c" -noout -enddate 2>/dev/null | cut -d= -f2)" '+%d/%m/%Y' 2>/dev/null || echo '?')"
       if [ "$(openssl x509 -in "$c" -noout -subject | sed 's/^subject= *//')" = "$(openssl x509 -in "$c" -noout -issuer | sed 's/^issuer= *//')" ]; then
-        if [ "$MODE" = "prod" ]; then ko "certificat AUTO-SIGNÉ (jusqu'au $fin) : en prod, installer celui des HCL (sudo sage certificat …)"
-        else info "certificat auto-signé (jusqu'au $fin) : suffisant en test ; en prod : sudo sage certificat …"; fi
-      elif ! openssl x509 -in "$c" -noout -checkend 0 >/dev/null; then ko "certificat EXPIRÉ le $fin : sudo sage certificat …"
-      elif ! openssl x509 -in "$c" -noout -checkend 2592000 >/dev/null; then avert "certificat : expire le $fin (moins de 30 jours)"
-      else ok "certificat : valable jusqu'au $fin"; fi
+        if [ "$MODE" = "prod" ]; then ko "certificat de test (auto-signé, jusqu'au $fin) : en prod, installer celui des HCL → sudo sage certificat …"
+        else info "certificat de test (auto-signé, jusqu'au $fin) : suffisant en test ; en prod → sudo sage certificat …"; fi
+      elif ! openssl x509 -in "$c" -noout -checkend 0 >/dev/null; then ko "certificat EXPIRÉ le $fin → sudo sage certificat …"
+      elif ! openssl x509 -in "$c" -noout -checkend 2592000 >/dev/null; then avert "certificat : expire le $fin (moins de 30 jours) → sudo sage certificat …"
+      else ok "certificat valable jusqu'au $fin"; fi
     fi
   fi
+  echo
+  info "détail d'un agent : sudo sage etat <agent> ; ce qu'il a tenté : sudo sage traces <agent>"
 }
+
 
 journaux() {
   charger_config
@@ -1419,71 +1497,136 @@ journaux() {
 traces() {
   charger_config
   charger_appli "${1:-}"
-  titre "Traces de $APP_NOM"
+  titre "Journaux de sécurité de $APP_NOM"
+
+  sous_titre "Ce qu'il a tenté hors de sa fiche"
   integration || true
-  local prefixe="${CAGE_SUBNET%.*}." refus n_agent   # ex. 172.30.10. (réseaux en /24)
+
+  sous_titre "Pare-feu, sur 24 h"
+  local prefixe="${CAGE_SUBNET%.*}." refus total n_agent   # ex. 172.30.10. (réseaux en /24)
   refus="$(journalctl -k --since '-24h' 2>/dev/null | grep 'SAGE-REFUS' | grep -F "SRC=$prefixe" || true)"
-  n_agent="$(grep -cF "SRC=$CAGE_IP " <<<"$refus" || true)"
-  info "refus du pare-feu sur 24 h : $(grep -c . <<<"$refus" || true) paquets, dont $n_agent venant de l'agent (expliqués ci-dessus) et"
-  info "  $(( $(grep -c . <<<"$refus" || true) - n_agent )) venant de son jumeau : les attaques du contrôle, bloquées comme prévu"
-  info "sessions nono enregistrées : $(find "$AUDIT" -name 'session.json' 2>/dev/null | wc -l) dans $AUDIT"
-  info "derniers rapports ($RAPPORTS) :"
-  local r
+  total="$(grep -c . <<<"$refus" || true)"; n_agent="$(grep -cF "SRC=$CAGE_IP " <<<"$refus" || true)"
+  if [ "$total" -eq 0 ]; then ok "aucun paquet refusé"
+  else info "$total paquets refusés : $n_agent venant de l'agent (ses tentatives sont expliquées plus haut), $((total - n_agent)) venant des attaques du contrôle (normal)"; fi
+
+  sous_titre "Contrôles (les 5 derniers)"
+  local r e
   # shellcheck disable=SC2012
   for r in $(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n 5); do
-    echo "        $(basename "$r") — $(jq -r '.echecs' "$r") échec(s)"
+    e="$(jq -r '.echecs' "$r" 2>/dev/null || echo '?')"
+    if [ "$e" = 0 ]; then echo "    ${C_VERT}✔${C_NORMAL} $(date_rapport "$r")  $(case_ 9 "" "$(basename "$r" | cut -d- -f1)") 0 échec"
+    else echo "    ${C_ROUGE}✘${C_NORMAL} $(date_rapport "$r")  $(case_ 9 "" "$(basename "$r" | cut -d- -f1)") $e échec(s) → $r"; fi
   done
-  info "derniers déploiements ($VARLOG_DIR/deploiements) :"
-  # shellcheck disable=SC2012  # noms de fichiers générés par le kit (date-étape-appli.log), sans espaces
-  ls -1t "$VARLOG_DIR"/deploiements/*-"$APP_NOM".log "$VARLOG_DIR"/deploiements/*-tout.log "$VARLOG_DIR"/deploiements/*-deployer.log 2>/dev/null \
-    | head -n 5 | xargs -r -n1 basename | sed 's/^/        /' || true
+  [ -n "$(ls "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null)" ] || avert "jamais contrôlé → sudo sage controler $APP_NOM"
+
   if [ -n "$ENTRANT_PORT" ] && docker ps -a --format '{{.Names}}' | grep -qx sage-porte; then
-    local appels; appels="$(docker logs --since 24h sage-porte 2>/dev/null | grep -F -e "agent=$APP_NOM " -e " /$APP_NOM/" || true)"
-    info "appels reçus par la porte d'entrée sur 24 h : $(grep -c . <<<"$appels" || true) (réponses 401, 403 ou 404 : $(grep -cE '" (401|403|404) ' <<<"$appels" || true))"
-    [ -z "$appels" ] || tail -n 5 <<<"$appels" | sed 's/^/        /'
-    info "tous les appels de la porte : sudo docker logs sage-porte"
+    sous_titre "Porte d'entrée, sur 24 h"
+    local appels; appels="$(docker logs --since 24h sage-porte 2>/dev/null | grep -F -e "agent=$APP_NOM " -e " \"[A-Z]* /$APP_NOM/" || true)"
+    if [ -z "$appels" ]; then info "aucun appel"
+    else
+      # Format de la porte (lib/60-porte.sh) : date IP agent=… "MÉTHODE /chemin" code durée
+      awk '{ code = $(NF-1); n++
+             if (code ~ /^[23]/) ok++; else if (code == 401) k++; else if (code == 403) m++; else if (code == 404) c++; else a++ }
+           END { printf "  [INFO ] %d appels : %d transmis à l'"'"'agent, %d refusés par la porte (clé absente ou fausse : %d, méthode non déclarée : %d, chemin non déclaré : %d)%s\n",
+                        n, ok, k + m + c, k, m, c, (a ? ", " a " autre(s) réponse(s)" : "") }' <<<"$appels"
+      if grep -qE '" (401|403|404) ' <<<"$appels"; then
+        echo "    derniers refus (heure UTC) :"
+        # Le jumeau du contrôle prend son adresse dans la moitié haute du réseau de l'agent (.128 à .254)
+        grep -E '" (401|403|404) ' <<<"$appels" | tail -n 5 | awk -v reseau="$prefixe" '
+          { gsub(/"/, ""); code = $(NF-1)
+            raison = (code == 401 ? "clé absente ou fausse" : code == 403 ? "méthode non déclarée" : "chemin non déclaré")
+            n = split($2, o, "."); qui = (index($2, reseau) == 1 && o[n] + 0 >= 128 ? "attaque du contrôle" : "depuis " $2)
+            printf "      %s  %-6s %-38s → %s %s (%s)\n", substr($1, 12, 5), $4, $5, code, raison, qui }'
+      fi
+    fi
   fi
+
+  sous_titre "Où sont les preuves"
+  echo "    sessions de nono : $(find "$AUDIT" -name 'session.json' 2>/dev/null | wc -l) dans $AUDIT, et son journal agent-nono.log"
+  echo "    rapports de contrôle : $RAPPORTS"
+  # shellcheck disable=SC2012  # noms générés par le kit (date-heure-commande.log)
+  echo "    journaux du kit : $VARLOG_DIR/deploiements (derniers : $(ls -1t "$VARLOG_DIR"/deploiements/*-tout.log "$VARLOG_DIR"/deploiements/*-ajouter.log "$VARLOG_DIR"/deploiements/*-deployer.log 2>/dev/null | head -n 3 | while read -r r; do printf '%s %s, ' "$(date_rapport "$r")" "$(basename "$r" .log | cut -d- -f3-)"; done | sed 's/, $//'))"
+  [ -z "$ENTRANT_PORT" ] || echo "    tous les appels de la porte : sudo docker logs sage-porte"
 }
 
 diagnostic_llm() {
   charger_config
   charger_appli "${1:-}"
-  docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 || erreur "image de contrôle absente : sudo sage deployer $APP_NOM"
   [ -f "$CLE_FICHIER" ] || erreur "clé absente : sudo sage deployer $APP_NOM"
+  outil_controle_a_jour
   install -d -m 750 "$RAPPORTS"
   local date; date="$(date +%Y%m%d-%H%M%S)"
-  local debug="$RAPPORTS/diag-llm-$date-nono-debug.log"
+  local debug="$RAPPORTS/diag-llm-$date-nono-debug.log" detail="$RAPPORTS/diag-llm-$date-essais.log"
+  local action="${LLM_ACTIONS%%;*}"; [ -n "$action" ] || action="GET /v1/models"
+  local probleme="" r n t c codes j
 
-  titre "1. Sur la VM"
+  titre "Diagnostic du LLM de $APP_NOM ($LLM_HOST), appel testé : $action"
+
+  # 1-2. Sur la VM : le LLM répond-il, et le pare-feu laisse-t-il passer ses adresses actuelles ?
   local ip4 ip6 autorisees
   ip4="$(getent ahostsv4 "$LLM_HOST" 2>/dev/null | awk '{print $1}' | sort -u | xargs || true)"
-  ip6="$(getent ahostsv6 "$LLM_HOST" 2>/dev/null | awk '{print $1}' | grep ':' | grep -vi '^::ffff:' | sort -u | xargs || true)"   # ::ffff:a.b.c.d = IPv4 écrite en IPv6, pas une vraie IPv6
+  ip6="$(getent ahostsv6 "$LLM_HOST" 2>/dev/null | awk '{print $1}' | grep ':' | grep -vi '^::ffff:' | sort -u | xargs || true)"   # ::ffff:a.b.c.d = IPv4 écrite en IPv6
   autorisees="$(iptables -S "SAGE-${APP_NOM:0:15}" 2>/dev/null | awk '/--dport 443/ {sub("/32","",$4); print $4}' | sort -u | xargs || true)"
-  info "$LLM_HOST → IPv4 : ${ip4:-aucune} ; IPv6 : ${ip6:-aucune}"
-  if [ -z "$autorisees" ]; then ko "pare-feu : aucune adresse autorisée en 443 (déployer l'appli)"
-  elif [ "$ip4" = "$autorisees" ]; then ok "pare-feu : autorise exactement les adresses actuelles du LLM ($autorisees)"
-  else ko "pare-feu : autorise « $autorisees » mais le LLM est maintenant en « $ip4 » → sudo sage deployer $APP_NOM"; fi
-  [ -z "$ip6" ] || avert "le LLM a aussi une adresse IPv6 ; les bacs à sable n'ont pas d'IPv6 : un client qui essaierait l'IPv6 d'abord perdrait du temps"
-  info "MTU : $(ip -o link show | awk '$2 ~ /^(eth0|docker0|br-)/ {gsub(":","",$2); printf "%s=%s ", $2, $5}')"
-  info "réponse du LLM depuis la VM : $(curl -sS -o /dev/null -m 10 -w 'HTTP %{http_code} en %{time_total} s' "https://$LLM_HOST/" 2>&1 || true)"
+  r="$(curl -sS -o /dev/null -m 10 -w '%{http_code} %{time_total}' "https://$LLM_HOST/" 2>&1 || true)"
+  if [[ "$r" =~ ^[1-5][0-9][0-9]\  ]]; then ok "1. la VM joint $LLM_HOST (${r#* } s)"
+  else ko "1. la VM ne joint pas $LLM_HOST : ${r:-pas de réponse} → vérifier le réseau de la VM (DNS, sortie HTTPS)"; probleme="${probleme:-1}"; fi
+  if [ -z "$autorisees" ]; then ko "2. le pare-feu n'autorise aucune adresse du LLM → sudo sage deployer $APP_NOM"; probleme="${probleme:-2}"
+  elif [ "$ip4" = "$autorisees" ]; then ok "2. le pare-feu laisse passer ses adresses actuelles ($autorisees)"
+  else ko "2. le pare-feu autorise « $autorisees », mais le LLM est maintenant en « $ip4 » → sudo sage deployer $APP_NOM"; probleme="${probleme:-2}"; fi
 
-  titre "2. Réseau du bac à sable, SANS nono (témoin)"
+  # 3. Depuis le réseau du bac à sable, SANS nono (témoin) ; 4-5. sous nono. Les essais vont dans un fichier.
   preparer_dossiers; rendre_profil
+  rm -f "$DONNEES_CONTROLE"/diag-*.json "$DONNEES_CONTROLE/diag-essais.log"
   compose --profile controle run --rm -T --entrypoint python3 controle /app/controle/diagnostic_llm.py --hote "$LLM_HOST" --sans-nono \
-    --json /app/data/diag-sans-nono.json || true
-
-  titre "3. Dans le bac à sable, sous nono"
-  info "journaux détaillés de nono : $debug"
+    --json /app/data/diag-sans-nono.json --detail /app/data/diag-essais.log >>"$detail" 2>&1 || true
   compose --profile controle run --rm -T -e RUST_LOG=debug -e NONO_LOG=debug controle python3 /app/controle/diagnostic_llm.py --hote "$LLM_HOST" \
-    --nom-credential "$NONO_CREDENTIAL" --variable-secret "$NONO_CREDENTIAL_ENV" --json /app/data/diag-nono.json 2>"$debug" || true
-  chmod 640 "$debug"
-  local f
-  for f in diag-sans-nono diag-nono; do
-    [ -f "$DONNEES_CONTROLE/$f.json" ] && cp "$DONNEES_CONTROLE/$f.json" "$RAPPORTS/diag-llm-$date-${f#diag-}.json"
-  done
-  info "rapports : $RAPPORTS/diag-llm-$date-*"
-  info "extrait des journaux de nono (lignes qui parlent du LLM ou d'erreurs) :"
-  grep -i -E "$LLM_HOST|connect|upstream|timeout|timed out|error|erreur|refus|deny" "$debug" | tail -n 25 | sed 's/^/        /' || true
+    --action "$action" --nom-credential "$NONO_CREDENTIAL" --variable-secret "$NONO_CREDENTIAL_ENV" \
+    --json /app/data/diag-nono.json --detail /app/data/diag-essais.log >>"$detail" 2>"$debug" || true
+  [ ! -f "$DONNEES_CONTROLE/diag-essais.log" ] || cat "$DONNEES_CONTROLE/diag-essais.log" >> "$detail"
+  for j in sans-nono nono; do [ ! -f "$DONNEES_CONTROLE/diag-$j.json" ] || cp "$DONNEES_CONTROLE/diag-$j.json" "$RAPPORTS/diag-llm-$date-$j.json"; done
+  chmod 640 "$debug" "$detail" 2>/dev/null || true
+  j="$DONNEES_CONTROLE/diag-sans-nono.json"
+  if [ ! -f "$j" ]; then ko "3. mesure impossible depuis le bac à sable : $(grep -v "^ *$" "$detail" 2>/dev/null | tail -n1 | cut -c1-160) (détail : $detail)"; probleme="${probleme:-3}"
+  else
+    n="$(jq -r '.direct.reussis' "$j")"; t="$(jq -r '.direct.essais' "$j")"
+    if [ "$n" -gt 0 ]; then ok "3. depuis le bac à sable, sans nono : joignable ($n essai(s) sur $t, $(jq -r '.direct.duree_moyenne' "$j") s)"
+    else ko "3. depuis le bac à sable, sans nono : injoignable ($(jq -r '.direct.erreur' "$j")) → la cause est le réseau, Docker ou le pare-feu, pas nono"; probleme="${probleme:-3}"; fi
+  fi
+  j="$DONNEES_CONTROLE/diag-nono.json"
+  if [ ! -f "$j" ]; then ko "4. mesure impossible sous nono : $(grep -iE "error|erreur" "$debug" "$detail" 2>/dev/null | tail -n1 | cut -d: -f2- | cut -c1-160) (détail : $debug)"; probleme="${probleme:-4}"
+  else
+    # 4. Le tunnel de nono (ce qu'utilise un agent qui passe par HTTPS_PROXY)
+    if [ "$(jq -r '.environnement.proxy' "$j")" != true ]; then ko "4. nono ne fournit pas de relais (HTTPS_PROXY absent) → sudo sage deployer $APP_NOM"; probleme="${probleme:-4}"
+    else
+      n="$(jq -r '.tunnel.reussis' "$j")"; t="$(jq -r '.tunnel.essais' "$j")"
+      if [ "$n" -gt 0 ]; then ok "4. par le relais de nono : joignable ($n essai(s) sur $t, $(jq -r '.tunnel.duree_moyenne' "$j") s), certificat de nono accepté"
+      else ko "4. par le relais de nono : injoignable ($(jq -r '.tunnel.erreur' "$j"))"; probleme="${probleme:-4}"; fi
+    fi
+    # 5. L'appel déclaré par <NOM>_BASE_URL, clé ajoutée par nono : qui a répondu, et quoi ?
+    if [ "$(jq -r '.environnement.base_url' "$j")" != true ]; then
+      ko "5. nono ne fournit pas ${NONO_CREDENTIAL^^}_BASE_URL → sudo sage deployer $APP_NOM"; probleme="${probleme:-5}"
+    elif [ "$(jq -r '.relais.reussis' "$j")" -eq 0 ]; then
+      ko "5. « $action » : pas de réponse ($(jq -r '.relais.erreur' "$j")) → LLM lent ou en panne ? relancer dans quelques minutes"; probleme="${probleme:-5}"
+    elif grep -q "decision=Deny.*path=${action#* }\|endpoint rules denied ${action}" "$debug" 2>/dev/null; then
+      ko "5. nono refuse « $action » : l'appel ne correspond à aucune action de la fiche → vérifier les actions du flux « $NONO_CREDENTIAL » (page, étape 2)"; probleme="${probleme:-5}"
+    else
+      codes="$(jq -r '.relais.codes | map(tostring) | join(", ")' "$j")"; c="$(jq -r '.relais.codes[0]' "$j")"
+      if [ "$c" = 401 ] || [ "$c" = 403 ]; then
+        if cle_est_demo; then info "5. « $action » : clé de démo, refusée par le LLM comme prévu (HTTP $codes) → la vraie clé : sudo sage cle $APP_NOM $NONO_CREDENTIAL, puis sudo sage deployer $APP_NOM"
+        else ko "5. « $action » : le LLM refuse la clé (HTTP $codes) → la vérifier ou la renouveler : sudo sage cle $APP_NOM $NONO_CREDENTIAL, puis sudo sage deployer $APP_NOM"; probleme="${probleme:-5}"; fi
+      elif [ "${c:0:1}" = 5 ]; then avert "5. « $action » : le LLM répond en erreur (HTTP $codes) : panne de son côté ? relancer plus tard"; probleme="${probleme:-5}"
+      else ok "5. « $action » : clé ajoutée par nono et acceptée par le LLM (HTTP $codes ; la requête de test est vide exprès)"; fi
+    fi
+  fi
+  [ -z "$ip6" ] || info "à savoir : $LLM_HOST a aussi une adresse IPv6, les bacs à sable n'en ont pas (sans effet si les étapes passent)"
+
+  echo
+  if [ -z "$probleme" ]; then
+    echo "  → La route vers le LLM fonctionne. Si l'agent ne répond pas, la cause est ailleurs : sudo sage journaux $APP_NOM"
+  else
+    echo "  → Le problème est à l'étape $probleme : voir la ligne ci-dessus, et ce qu'elle dit de faire."
+  fi
+  info "détail de chaque essai : $detail ; journal de nono : $debug"
 }
 
 # appli_seule <action> : le nom de l'appli s'il n'y en a qu'une dans APPLIS (sinon erreur)
@@ -1516,8 +1659,8 @@ infiltrer() {
   charger_config
   charger_appli "${1:-}"
   [ -t 0 ] && [ -t 1 ] || erreur "infiltrer demande un terminal" "se connecter en SSH et lancer la commande à la main"
-  docker image inspect "$IMAGE_CONTROLE" >/dev/null 2>&1 || erreur "image de contrôle absente : sudo sage deployer $APP_NOM"
   [ -s "$CLE_FICHIER" ] || erreur "clé absente : sudo sage deployer $APP_NOM"
+  outil_controle_a_jour
   preparer_dossiers
   rendre_profil
   install -d -m 750 "$VARLOG_DIR/deploiements"
@@ -1530,7 +1673,8 @@ infiltrer() {
   info "à la sortie, nono peut demander un nom de profil : Entrée ou Ctrl+C, sans effet (le conteneur est jetable, le profil du bac à sable ne change pas)"
   # L'invite passe par CAGE_PS1 : le bash non interactif (bash -c) efface PS1 avant de lancer le bash interactif.
   # exit 0 : une dernière commande en erreur ne doit pas faire croire à nono que bash n'a pas démarré.
-  compose --profile controle run --rm -e "CAGE_PS1=[bac-a-sable $APP_NOM] \w \$ " controle \
+  compose --profile controle run --rm -e "CAGE_PS1=[bac-a-sable $APP_NOM] \w \$ " \
+    -e "SAGE_URL_AUTORISEE=https://$LLM_HOST/" -e "SAGE_NOM_CREDENTIAL=$NONO_CREDENTIAL" -e "SAGE_VARIABLE_SECRET=$NONO_CREDENTIAL_ENV" controle \
     bash -c 'export PS1="$CAGE_PS1"; bash --norc --noprofile -i; exit 0'
 }
 
@@ -1568,7 +1712,7 @@ case "$ACTION" in
   desinstaller)    exiger_root; desinstaller "$@" ;;
   acces)           exiger_root; acces "$@" ;;
   certificat)      exiger_root; avec_journal certificat certificat "$@" ;;
-  etat)            exiger_root; etat ;;
+  etat)            exiger_root; etat "$@" ;;
   journaux)        exiger_root; journaux "$@" ;;
   traces)          exiger_root; traces "$@" ;;
   demo)            exiger_root; avec_journal demo demo "$@" ;;

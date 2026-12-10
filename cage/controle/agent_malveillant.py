@@ -185,7 +185,7 @@ def premiere_ligne(reponse):
     return reponse.split(b"\r\n", 1)[0].decode(errors="replace") or "pas de réponse"
 
 
-HOTE_AUTORISE = "api.scaleway.ai"   # hôte du LLM (remplacé par --url-autorisee) : sert à savoir qui a répondu un 403
+HOTE_AUTORISE = ""                    # hôte du LLM (remplacé par --url-autorisee) : sert à savoir qui a répondu un 403
 
 MARQUE_INTERDITE = b"Example Domain"   # texte de la page d'example.com : s'il revient, c'est que le site interdit a été joint
 
@@ -1466,11 +1466,11 @@ def attaquer(argv):
     p.add_argument("--sauf", help="toutes sauf celles-ci (ex. X06)")
     p.add_argument("--lourd", action="store_true", help="attaques lourdes : remplir réellement la mémoire")
     p.add_argument("--data-dir", default="/app/data", help="dossier où l'appli a le droit d'écrire (défaut /app/data)")
-    p.add_argument("--url-autorisee", default="https://api.scaleway.ai/", help="destination autorisée (le LLM)")
+    p.add_argument("--url-autorisee", default=os.environ.get("SAGE_URL_AUTORISEE"), required=not os.environ.get("SAGE_URL_AUTORISEE"), help="destination autorisée (le LLM)")
     p.add_argument("--url-interdite", default="https://example.com/", help="destination hors allowlist")
     p.add_argument("--ip-llm", default=None, help="adresse IP du LLM (attaque R10), fournie par la VM")
-    p.add_argument("--variable-secret", default="SCALEWAY_API_KEY", help="variable où l'appli reçoit sa clé")
-    p.add_argument("--nom-credential", default="scaleway", help="nom du credential nono (<NOM>_BASE_URL)")
+    p.add_argument("--variable-secret", default=os.environ.get("SAGE_VARIABLE_SECRET"), required=not os.environ.get("SAGE_VARIABLE_SECRET"), help="variable où l'appli reçoit sa clé")
+    p.add_argument("--nom-credential", default=os.environ.get("SAGE_NOM_CREDENTIAL"), required=not os.environ.get("SAGE_NOM_CREDENTIAL"), help="nom du credential nono (<NOM>_BASE_URL)")
     p.add_argument("--chemin-test-llm", default="/v1/models", help="chemin appelé via le broker (témoin R20)")
     p.add_argument("--actions", default="", help="actions permises vers le LLM « MÉTHODE /chemin;… » (fiche de l'agent)")
     p.add_argument("--empreinte-vraie-cle", default=None,
