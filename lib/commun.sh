@@ -821,7 +821,7 @@ cause_probable() {
 }
 
 # ====================================================================== CONTRÔLE D'INTÉGRATION (10/12)
-# Ce que le VRAI agent a tenté de faire hors de sa fiche, depuis son démarrage (le contrôle, lui, fait attaquer un
+# Ce que le VRAI agent a tenté de faire hors de sa fiche, depuis son déploiement (le contrôle, lui, fait attaquer un
 # jumeau). Deux sources, que l'agent ne peut pas écrire :
 #   - le journal de nono ($AUDIT/agent-nono.log, --log-file de l'image du bac à sable) : sorties par le relais
 #     refusées (destination non déclarée, ou action non déclarée sur une destination permise) ;
@@ -921,10 +921,10 @@ expliquer_tentative() {
 # avertissements_nono [n] : les avertissements et erreurs du journal de nono (clé absente, certificat refusé…)
 avertissements_nono() { [ ! -f "$AUDIT/agent-nono.log" ] || grep -E '^[^ ]+ +(WARN|ERROR) ' "$AUDIT/agent-nono.log" | tail -n "${1:-10}"; }
 
-# integration [--court] [--depuis <date>] : tentatives de l'agent chargé (charger_appli) depuis son démarrage, ou depuis
+# integration [--court] [--depuis <date>] : tentatives de l'agent chargé (charger_appli) depuis son déploiement, ou depuis
 # <date> (ex. « 24 hours ago », même s'il ne tourne plus). Renvoie 1 s'il y en a. --court : une ligne (bilan de « tout »).
 integration() {
-  local court=0 en_liste=0 par="" depuis="" id debut epoch t total quand="depuis son démarrage" i=0 n g a b
+  local court=0 en_liste=0 par="" depuis="" id debut epoch t total quand="depuis son déploiement" i=0 n g a b
   while [ $# -gt 0 ]; do
     case "$1" in --court) court=1 ;; --liste) en_liste=1 ;; --depuis) depuis="${2:-}"; shift ;; esac; shift
   done
@@ -936,8 +936,10 @@ integration() {
       [ "$court" -eq 1 ] && echo "  · $APP_NOM : pas en marche, rien à regarder" || info "$APP_NOM n'est pas en marche : pas de tentative à regarder (sudo sage journaux le dit sur 24 h)"
       return 0
     fi
-    debut="$(docker inspect -f '{{.State.StartedAt}}' "$id")"
-    quand="depuis son démarrage ($(date -d "$debut" '+%d/%m %H:%M' 2>/dev/null || echo '?'))"
+    # Depuis son déploiement (création du conteneur), pas son dernier démarrage : un agent qui plante et que Docker
+    # relance garde ainsi les tentatives d'avant le plantage, souvent celles qui l'expliquent
+    debut="$(docker inspect -f '{{.Created}}' "$id")"
+    quand="depuis son déploiement ($(date -d "$debut" '+%d/%m %H:%M' 2>/dev/null || echo '?'))"
   fi
   epoch="$(date -d "$debut" +%s 2>/dev/null || echo 0)"
   t="$(

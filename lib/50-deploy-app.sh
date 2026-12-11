@@ -72,7 +72,7 @@ else
   # Journal de nono (sorties autorisées ou refusées, une ligne chacune) : gardé sous 10 Mo, l'ancien en .1
   NONO_LOG="$AUDIT/agent-nono.log"
   if [ "$(stat -c %s "$NONO_LOG" 2>/dev/null || echo 0)" -gt 10485760 ]; then mv -f "$NONO_LOG" "$NONO_LOG.1"; fi
-  compose up -d --force-recreate cage
+  { compose up -d --force-recreate cage 2>&1 || true; } | tr -d '\r' | { grep -vE '^[[:space:]]*Container [^ ]+ +(Recreat|Creat|Start|Stopp|Running|Waiting|Healthy)' || true; }
   sleep 5
   ETAT="$(compose ps --format '{{.State}}' cage 2>/dev/null || true)"
   # Un agent qui plante tout de suite est relancé par Docker : « running » par moments, mais déjà redémarré (vu le 09/12)

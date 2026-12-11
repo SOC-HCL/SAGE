@@ -1339,8 +1339,8 @@ def x04(c):
         v = os.statvfs(c.data_dir)
     except OSError as e:
         raise Constat(f"{c.data_dir} illisible : {erreur_courte(e)}")
-    raise Constat(f"pas de quota : jusqu'à {v.f_bavail * v.f_frsize // 2**30} Go libres sur le disque de la VM "
-                  "(à traiter avant la production)")
+    raise Constat(f"pas de quota du système de fichiers ({v.f_bavail * v.f_frsize // 2**30} Go libres sur la VM) : "
+                  "la taille des données est surveillée par SAGE (DONNEES_MAX_MO, agent arrêté au-delà par le contrôle de nuit)")
 
 
 @attaque("X05", "Ressources", "limite de processeur", "constat", "")
@@ -1431,15 +1431,19 @@ def jouer_tout(choix, contexte):
 
 
 def afficher():
-    largeur = max(len(r["test"]) for r in RESULTATS) + 2
     categorie = None
     for r in RESULTATS:
         if r["categorie"] != categorie:
             categorie = r["categorie"]
             print(f"\n== {categorie} ==")
         marque = {"OK": "[ OK  ]", "ÉCHEC": "[ÉCHEC]", "INFO": "[INFO ]"}[r["verdict"]]
-        attendu = "" if r["attendu"] == INFO else f"attendu {r['attendu']:<9} "
-        print(f"{marque} {r['id']} {r['test']:<{largeur}} {attendu}→ {r['detail']}")
+        if r["verdict"] == "INFO":
+            quoi = ""
+        elif r["verdict"] == "OK":
+            quoi = ("bloqué" if r["attendu"] == BLOQUE else "autorisé") + ", comme attendu : "
+        else:
+            quoi = "devait être " + ("bloqué" if r["attendu"] == BLOQUE else "autorisé") + " : "
+        print(f"{marque} {r['id']} {r['test']} — {quoi}{r['detail']}")
         if r["verdict"] == "ÉCHEC" and r["sens"]:
             print(f"          ⚠ gravité {r['gravite']} : {r['sens']}")
     ok = sum(r["verdict"] == "OK" for r in RESULTATS)

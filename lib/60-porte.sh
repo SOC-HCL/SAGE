@@ -256,9 +256,12 @@ else
 fi
 [ "$(docker inspect -f '{{.State.Running}}' sage-porte 2>/dev/null)" = "true" ] \
   || { docker logs --tail 20 sage-porte 2>&1; erreur "la porte d'entrée ne tourne pas (ses dernières lignes sont juste au-dessus)" "$CORR_SYSTEME"; }
+autres=0
 for l in "${AGENTS[@]}"; do
   IFS='|' read -r nom _ ip _ port actions entete <<< "$l"
+  if [ -n "${SAGE_SEUL:-}" ] && [ "$nom" != "$SAGE_SEUL" ]; then autres=$((autres + 1)); continue; fi
   ajout=""; [ -z "$entete" ] || ajout=" ; mot de passe propre de l'agent ajouté par la porte"
   ok "porte : https://<VM>:$PORTE_PORT/$nom/… → $ip:$port (${actions:-tous les chemins})$ajout"
 done
+[ "$autres" -eq 0 ] || info "$autres autre(s) agent(s) interrogé(s) par la porte, inchangé(s)"
 ok "porte d'entrée en service (conteneur sage-porte, port $PORTE_PORT de la VM)"

@@ -42,7 +42,8 @@ CLE_DEMO_ACTIVE=non
 if cle_est_demo; then CLE_DEMO_ACTIVE=oui; AGENT+=(--cle-de-demo); fi
 
 ETAT_APPLI="$(compose ps --format '{{.State}}' cage 2>/dev/null | head -n1 || true)"
-info "appli : ${ETAT_APPLI:-pas en marche} — le jumeau a ses propres limites, l'appli n'est pas touchée"
+case "$ETAT_APPLI" in running) ETAT_APPLI="en marche" ;; "") ETAT_APPLI="pas en marche" ;; esac
+info "$APP_NOM : $ETAT_APPLI — il n'est pas touché : le jumeau a son propre conteneur et ses propres limites"
 
 # -T : pas de terminal. Sinon nono, voyant un terminal, propose à la fin d'élargir le profil (menu).
 DEBUT="$(date +%s)"
@@ -51,16 +52,23 @@ DEBUT="$(date +%s)"
 # les autoriser serait une erreur. Ce résumé (tout ce qui suit la dernière ligne de l'agent,
 # « Rapport JSON : … ») va donc dans un journal détaillé, pas à l'écran.
 RESUME_NONO="$(journal_detail 80-resume-nono)"
+# Le démarrage du jumeau (Docker, bannière de nono, commande) et les avertissements de nono pendant les attaques
+# (en anglais : ce sont les refus des attaques, donc la preuve que ça tient) vont aussi dans ce journal :
+# à l'écran, seulement les résultats des attaques.
 set +e
 compose --profile controle run --rm -T controle "${AGENT[@]}" "${EXTRA[@]}" --json /app/data/rapport-controle.json 2>&1 \
   | awk -v f="$RESUME_NONO" 'apres { print > f; next }
+      /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]+Z +(WARN|ERROR|INFO|DEBUG) / { print > f; next }   # nono, pendant les attaques
+      !agent && /^agent_malveillant\.py / { agent = 1 }
+      !agent { print > f; next }                                      # démarrage du jumeau
       /^Rapport JSON : / { apres = 1; next }                       # chemin dans le jumeau : le kit donne le vrai
       /^→ (LE BAC À SABLE|PROTECTIONS OK)/ { next }                 # un seul verdict : celui du kit, plus bas
-      { print; fflush() }'
+      { print; fflush() }
+      END { if (!agent) { close(f); print "  [ KO  ] le jumeau n'\''a pas commencé les attaques ; ses dernières lignes :"; system("tail -n 15 \"" f "\"") } }'
 RESULTAT=${PIPESTATUS[0]}
 set -e
 if [ -s "$RESUME_NONO" ]; then
-  info "résumé de nono (les refus des attaques, en anglais ; ne rien autoriser) : $RESUME_NONO"
+  info "démarrage du jumeau et refus vus par nono pendant les attaques (en anglais ; ce sont les attaques bloquées, ne rien autoriser) : $RESUME_NONO"
 else
   rm -f "$RESUME_NONO"
 fi
@@ -77,7 +85,7 @@ if [ -f "$SOURCE" ] && [ "$(stat -c %Y "$SOURCE")" -ge "$DEBUT" ]; then   # rapp
   ok "rapport JSON : $RAPPORT"
 fi
 if iptables -S "SAGE-${APP_NOM:0:15}" >/dev/null 2>&1; then
-  ok "pare-feu actif ; refus récents : $(journalctl -k --since '-10 min' 2>/dev/null | grep -c 'SAGE-REFUS' || true)"
+  ok "pare-feu actif : $(journalctl -k --since "@$DEBUT" 2>/dev/null | grep 'SAGE-REFUS' | grep -cF "SRC=${CAGE_SUBNET%.*}." || true) paquet(s) bloqué(s) pendant ce contrôle (les attaques réseau du jumeau)"
 else
   avert "pare-feu non appliqué pour $APP_NOM"
 fi

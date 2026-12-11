@@ -49,7 +49,7 @@ GÉRER LES AGENTS
 
 OBSERVER
   sage etat [agent]               tableau de bord de la VM et des agents ; avec un nom : le détail d'un agent
-  sage journaux <agent> [lignes]  pour le déploiement : ce que l'agent affiche, et ce qu'il faut ajouter à sa fiche
+  sage journaux <agent> [lignes]  pour le déploiement : pourquoi l'agent ne marche pas, et ce qu'il faut ajouter à sa fiche
   sage traces <agent> [--tout]    journaux de sécurité, pour le SOC : ce qui a été tenté et bloqué, contrôles, appels
   sage diagnostic-llm <agent>     vérifier en 5 étapes le chemin de l'agent jusqu'à son LLM
 
@@ -270,14 +270,17 @@ sudo sage etat <agent>
 EOF
     ;;
     journaux) cat <<'EOF'
-sudo sage journaux <appli> [lignes]
-  Les dernières lignes (50 par défaut) affichées par l'appli (ses messages, ses erreurs, traduits),
-  puis les journaux qu'elle écrit elle-même dans /app/data. Agent à la demande : son dernier lancement.
-  À la fin : « Ce que le bac à sable a refusé » — chaque destination refusée, avec quoi faire :
-    - l'agent n'en a pas besoin (catalogue, mises à jour, télémétrie, modèle de l'éditeur) :
-      le couper dans sa configuration (variables ou fichier de la fiche) ;
-    - il en a besoin : la déclarer comme flux dans la fiche (page HTML), revue SOC.
-  Un refus vers une destination déclarée vient du service lui-même (clé), pas du bac à sable.
+sudo sage journaux <agent> [lignes]
+  Pour le déploiement : pourquoi l'agent ne marche pas, et ce qu'il faut ajouter à sa fiche. Dans l'ordre :
+  - l'agent : en marche depuis quand, combien de redémarrages (un agent qui plante est relancé par Docker),
+    ou arrêté avec son code de sortie ; agent à la demande : son dernier lancement ;
+  - ce qu'il affiche : les dernières lignes (50 par défaut), sans le préfixe de Docker, les lignes identiques
+    qui se suivent regroupées ; puis les journaux qu'il écrit lui-même dans /app/data ;
+  - les avertissements de nono depuis son déploiement (plantages compris), expliqués quand on sait ce qu'ils veulent dire ;
+  - ce qu'il a tenté hors de sa fiche, avec quoi faire pour chaque tentative :
+      l'agent n'en a pas besoin (catalogue, mises à jour, télémétrie) : le couper dans sa configuration ;
+      il en a besoin : la ligne à ajouter à la fiche (page HTML), revue SOC ;
+  - en dernier, un résumé en 3 lignes.
   On n'ouvre jamais le bac à sable à la main : on adapte l'usage de l'agent.
 EOF
     ;;
@@ -298,7 +301,7 @@ EOF
     traces) cat <<'EOF'
 sudo sage traces <agent>
   Les journaux de sécurité de l'agent, pour le SOC. Ne modifie rien. Dans l'ordre :
-  - ce qu'il a tenté hors de sa fiche depuis son démarrage, une ligne par tentative (le détail et la
+  - ce qu'il a tenté hors de sa fiche depuis son déploiement, une ligne par tentative (le détail et la
     ligne à ajouter à la fiche : sudo sage journaux <agent>) ;
   - les refus du pare-feu sur 24 h (ceux de l'agent, et ceux des attaques du contrôle) ;
   - les 3 derniers contrôles (✔ ou ✘ et le nombre d'échecs) ;
@@ -519,7 +522,7 @@ generer() {
     info "installation de python3-yaml (lecture des fiches)"
     apt-get install -y -qq python3-yaml >/dev/null || erreur "installation de python3-yaml impossible (nécessaire pour lire les fiches)" "vérifier l'accès aux dépôts Debian : sudo apt-get update ; puis sudo apt-get install -y python3-yaml"
   fi
-  python3 "$RACINE/lib/fiche.py" verifier "$fiche" || erreur "fiche non conforme : $fiche — rien n'a été modifié (les raisons sont juste au-dessus)" "$PAGE_CORRIGER"
+  python3 "$RACINE/lib/fiche.py" verifier "$fiche" >/dev/null || erreur "fiche non conforme : $fiche — rien n'a été modifié (les raisons sont juste au-dessus)" "$PAGE_CORRIGER"
   local dans_fiche; dans_fiche="$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["agent"])' "$fiche")"
   [ "$dans_fiche" = "$nom" ] || erreur "$fiche : le champ agent vaut « $dans_fiche », alors que la commande vise « $nom »" "relancer avec le bon nom : sudo sage generer $dans_fiche, ou corriger le champ agent dans la page"
 
@@ -564,7 +567,7 @@ generer() {
     changer_applis "$(echo "$APPLIS $nom" | xargs)"
     ok "ajoutée à APPLIS dans $CONFIG"
   fi
-  info "suite : sudo sage deployer $nom"
+  [ -n "${SAGE_SEUL:-}" ] || info "suite : sudo sage deployer $nom"   # dans « ajouter », le déploiement suit tout seul
 }
 
 cle() {
@@ -731,7 +734,7 @@ controler_tous() {
   ECHECS="${echecs[*]:-}"
   # Contrôle d'intégration : ce que chaque VRAI agent a tenté hors de sa fiche (bloqué : pas un échec, un signal).
   # Affiché avant le bilan, qui reste la dernière chose à l'écran.
-  titre "Ce que chaque agent a tenté hors de sa fiche, depuis son démarrage"
+  titre "Ce que chaque agent a tenté hors de sa fiche, depuis son déploiement"
   for a in "${_applis[@]}"; do ( charger_appli "$a" >/dev/null 2>&1 && integration --court ) || true; done
   afficher_bilan "${lignes[@]}"
 }
@@ -869,7 +872,7 @@ confirmer_changements() {
     || erreur "comparaison impossible avec la fiche en place ($en_place) : rien n'a été fait" "$CORR_SYSTEME"
   [ -z "$tar" ] || changes+=$'\n'"E|nouvelle image fournie : $(basename "$tar") (nouveau code)"
   changes="$(sed '/^$/d' <<<"$changes")"
-  if [ -z "$changes" ]; then ok "$nom est déjà en place avec cette fiche : rien ne change"; return 0; fi
+  if [ -z "$changes" ]; then ok "$nom est déjà en place avec cette fiche : rien ne change, il est redéployé et recontrôlé tel quel"; INCHANGE=1; return 0; fi
   larges="$(grep -c '^E|' <<<"$changes" || true)"
   if [ "$larges" -gt 0 ]; then avert "ce qui s'ÉLARGIT pour $nom ($larges) :"; fi
   while IFS= read -r l; do [ "${l%%|*}" != E ] || echo "      + ${l#*|}"; done <<<"$changes"
@@ -927,7 +930,6 @@ deployer_controler() {
   ECHEC=""
   set +e; ( deployer "$nom" ); code=$?; set -e
   if [ "$code" -ne 0 ]; then ECHEC="le déploiement a échoué (cause juste au-dessus)"; return 0; fi
-  titre "L'agent infiltré attaque le bac à sable de $nom"
   fr="$(mktemp)"
   set +e; SAGE_RESULTAT_FICHIER="$fr" etape 80-controle "$nom" controle; code=$?; set -e
   IFS='|' read -r statut detail _ < "$fr" 2>/dev/null || true
@@ -955,14 +957,15 @@ ajouter() {
     info "installation de python3-yaml (lecture des fiches)"
     apt-get install -y -qq python3-yaml >/dev/null || erreur "installation de python3-yaml impossible (nécessaire pour lire les fiches)" "vérifier l'accès aux dépôts Debian : sudo apt-get update ; puis sudo apt-get install -y python3-yaml"
   fi
-  python3 "$RACINE/lib/fiche.py" verifier "$fiche" || erreur "fiche non conforme : rien n'a été fait (les raisons sont juste au-dessus)" "$PAGE_CORRIGER"
+  python3 "$RACINE/lib/fiche.py" verifier "$fiche" >/dev/null || erreur "fiche non conforme : rien n'a été fait (les raisons sont juste au-dessus)" "$PAGE_CORRIGER"
   local nom image
   nom="$(python3 -c 'import sys,yaml; print(str(yaml.safe_load(open(sys.argv[1]))["agent"]).strip())' "$fiche")"
   image="$(python3 -c 'import sys,yaml; print(str(yaml.safe_load(open(sys.argv[1]))["image"]).strip())' "$fiche")"
   ok "fiche conforme : agent $nom, image $image"
   # Agent déjà en service : ce qui change, confirmé s'il y a des élargissements, puis la version en place est
   # mise de côté (avant de charger une image, qui peut remplacer celle du même nom)
-  local en_service=0
+  local en_service=0; INCHANGE=0
+  export SAGE_SEUL="$nom"   # les étapes ne montrent que ce qui concerne cet agent
   if [[ " $APPLIS " == *" $nom "* ]] && [ -f "$APPS_DIR/$nom.yaml" ] && [ -f "$APPS_DIR/$nom.env" ]; then
     en_service=1
     confirmer_changements "$APPS_DIR/$nom.yaml" "$fiche" "$nom" "$tar"
@@ -985,7 +988,8 @@ ajouter() {
       || erreur "l'image chargée ne s'appelle pas « $image » comme dans la fiche" "dans la page, champ Image : $(echo "$charge" | sed -n 's/^Loaded image: //p' | head -n1) (nom donné par le .tar), puis Exporter la fiche et relancer"
     ok "image chargée sur la VM : $image"
   else
-    info "pas de fichier image : $image sera téléchargée au déploiement (registre)"
+    if docker image inspect "$image" >/dev/null 2>&1; then ok "image déjà sur la VM : $image"
+    else info "pas de fichier image : $image sera téléchargée au déploiement (registre)"; fi
   fi
 
   titre "3/7 — Ranger la fiche"
@@ -1028,10 +1032,21 @@ ajouter() {
   if [ -z "$ECHEC" ]; then
     [ "$en_service" -eq 0 ] || oublier_retour "$nom"
     echo "$(date -Is) agent $nom ajouté par ${SUDO_USER:-root} (fiche $fiche${tar:+, image $tar})" >> "$VARLOG_DIR/deploiements/actions.log"
-    titre "7/7 — $nom en service"
-    ok "le bac à sable tient pour $nom et l'agent fait ce qui lui est permis"
+    titre "7/7 — $nom en service : ce qu'il a déjà tenté"
     charger_appli "$nom" >/dev/null
-    integration || true
+    local tent; tent="$(integration 2>&1 || true)"
+    printf '%s\n' "$tent"
+    # Le résumé en dernier : ce qu'il faut retenir, et la suite
+    titre "Résumé — $nom"
+    if [ "$INCHANGE" -eq 1 ]; then ok "redéployé tel quel (fiche inchangée) et contrôlé : le bac à sable tient"
+    elif [ "$en_service" -eq 1 ]; then ok "nouvelle version en service, contrôlée : le bac à sable tient"
+    else ok "en service, contrôlé : le bac à sable tient"; fi
+    if grep -q "tentative" <<<"$tent"; then avert "il a déjà tenté des choses hors de sa fiche (bloquées) → sudo sage journaux $nom"
+    else ok "rien tenté hors de sa fiche"; fi
+    if [ -n "$ENTRANT_PORT" ]; then info "interrogé par https://<VM>:$PORTE_PORT/$nom/ — adresse et clé d'accès à transmettre : sudo sage acces $nom"
+    elif [ "$RESTART_POLICY" = "no" ]; then info "lancé à la demande : sudo sage lancer $nom"; fi
+    if [ "$MODE" = "test" ] && cle_est_demo 2>/dev/null; then info "clé de démo : pour l'appel réel au LLM, sudo sage cle $nom puis sudo sage deployer $nom"; fi
+    info "ses journaux : sudo sage journaux $nom ; pour le SOC : sudo sage traces $nom"
     return 0
   fi
 
@@ -1509,47 +1524,105 @@ etat() {
 }
 
 
+# condenser_sortie : enlève le préfixe de Docker Compose (« cage-1  | »), raccourcit l'horodatage et regroupe
+# les lignes identiques qui se suivent (« … la même ligne ×200 »), pour qu'on voie ce qui change
+condenser_sortie() {
+  sed -u -E 's/^[^|]*\|[[:space:]]?//' | awk '
+    function vider() { if (nb > 1) printf "      … la même ligne encore %d fois, jusqu'\''à %s\n", nb - 1, fin; nb = 0 }
+    { h = ""; m = $0
+      if ($1 ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}T/) { h = substr($1, 9, 2) "/" substr($1, 6, 2) " " substr($1, 12, 8); m = substr($0, length($1) + 2) }
+      if (m == prec) { nb++; fin = h; next }
+      vider(); print (h != "" ? h "  " : "") m; prec = m; nb = 1; fin = h }
+    END { vider() }'
+}
+
 journaux() {
   charger_config
   charger_appli "${1:-}"
   local n="${2:-50}"
   [[ "$n" =~ ^[0-9]+$ ]] || erreur "nombre de lignes invalide : $n" "un nombre entier, ex. sudo sage journaux $APP_NOM 200"
-  if [ "$RESTART_POLICY" = "no" ]; then
-    local dernier; dernier="$(grep -l "lancement de $APP_NOM dans son bac à sable" "$VARLOG_DIR"/deploiements/*-lancer.log 2>/dev/null | sort | tail -n1 || true)"
-    if [ -n "$dernier" ]; then
-      titre "$APP_NOM — dernier lancement ($dernier)"
-      tail -n "$n" "$dernier"
-    else
-      info "$APP_NOM n'a pas encore été lancé (sudo sage lancer $APP_NOM)"
-    fi
-  else
-    titre "$APP_NOM — ce qu'il affiche"
-    compose logs --tail "$n" --timestamps cage 2>&1 | traduire_nono
-  fi
-  if [ -n "$(avertissements_nono 1)" ]; then
-    titre "$APP_NOM — avertissements de nono ($AUDIT/agent-nono.log)"
-    avertissements_nono 10 | traduire_nono
-  fi
+  titre "Journaux de déploiement de $APP_NOM"
+  local id="" debut="" redem=0 etat_txt="" dernier="" n_avert=0 n_tent="" tent=""
   local j repere sortie; repere="$(mktemp)"; sortie="$(mktemp)"; touch -d '30 days ago' "$repere"
   local sources=("$sortie")
+
+  sous_titre "L'agent"
   if [ "$RESTART_POLICY" = "no" ]; then
-    [ -z "${dernier:-}" ] || cp "$dernier" "$sortie"
+    dernier="$(grep -l "lancement de $APP_NOM dans son bac à sable" "$VARLOG_DIR"/deploiements/*-lancer.log 2>/dev/null | sort | tail -n1 || true)"
+    if [ -n "$dernier" ]; then etat_txt="lancé à la demande, dernier lancement le $(date_rapport "$dernier")"; info "$etat_txt"
+    else etat_txt="lancé à la demande, jamais lancé"; info "$etat_txt → sudo sage lancer $APP_NOM"; fi
   else
+    id="$(compose ps -aq cage 2>/dev/null | head -n1)"
+    if [ -z "$id" ]; then etat_txt="pas déployé"; ko "$etat_txt → sudo sage deployer $APP_NOM"
+    elif [ "$(docker inspect -f '{{.State.Running}}' "$id")" = "true" ]; then
+      debut="$(docker inspect -f '{{.Created}}' "$id")"; redem="$(docker inspect -f '{{.RestartCount}}' "$id")"
+      etat_txt="déployé le $(date -d "$debut" '+%d/%m %H:%M'), en marche, $redem redémarrage(s) depuis"
+      if [ "$redem" -eq 0 ]; then ok "$etat_txt"; else avert "$etat_txt : il a planté et Docker l'a relancé, la cause est dans ce qu'il affiche ci-dessous"; fi
+    else
+      etat_txt="arrêté (code de sortie $(docker inspect -f '{{.State.ExitCode}}' "$id"), le $(date -d "$(docker inspect -f '{{.State.FinishedAt}}' "$id")" '+%d/%m %H:%M'))"
+      ko "$etat_txt : la cause est dans ce qu'il affiche ci-dessous → une fois corrigé : sudo sage demarrer $APP_NOM"
+    fi
+  fi
+
+  sous_titre "Ce qu'il affiche (les $n dernières lignes, heure UTC)"
+  if [ "$RESTART_POLICY" = "no" ]; then
+    [ -z "$dernier" ] || { tail -n "$n" "$dernier"; cp "$dernier" "$sortie"; }
+  else
+    compose logs --tail "$n" --timestamps cage 2>&1 | traduire_nono | condenser_sortie | sed 's/^/    /'
+    info "plus de lignes : sudo sage journaux $APP_NOM 500 ; tout, sans regroupement : sudo docker logs \$(sudo docker ps -aqf name=$APP_NOM)"
     compose logs --since 24h cage 2>&1 | traduire_nono >"$sortie" || true
   fi
   while read -r j; do
     [ -n "$j" ] || continue
     sources+=("$j")
-    titre "Journal écrit par l'agent : $j"
-    tail -n "$n" "$j" | cut -c1-400
+    sous_titre "Journal écrit par l'agent lui-même : $j"
+    tail -n "$n" "$j" | cut -c1-400 | sed 's/^/    /'
   done < <(journaux_agent "$repere")
+
   if [ -f "$AUDIT/agent-nono.log" ]; then
-    titre "Ce que le bac à sable a refusé sur 24 h (journal de nono et pare-feu)"
-    integration --depuis "24 hours ago" || true
+    local avs
+    if [ -n "$debut" ]; then
+      sous_titre "Avertissements de nono depuis son déploiement"
+      avs="$(awk -v d="${debut:0:19}" 'substr($0, 1, 19) >= d' "$AUDIT/agent-nono.log" | grep -E '^[^ ]+ +(WARN|ERROR) ' | tail -n 10 || true)"
+    else
+      sous_titre "Avertissements de nono, les 10 derniers"
+      avs="$(avertissements_nono 10 || true)"
+    fi
+    local plus_vieux=0
+    [ -z "$debut" ] || plus_vieux="$(awk -v d="${debut:0:19}" 'substr($0, 1, 19) < d' "$AUDIT/agent-nono.log" | grep -cE '^[^ ]+ +(WARN|ERROR) ' || true)"
+    [ "$plus_vieux" -eq 0 ] || info "$plus_vieux autre(s), d'avant ce déploiement (une version précédente) : $AUDIT/agent-nono.log"
+    if [ -z "$avs" ]; then ok "aucun depuis ce déploiement"
+    else
+      n_avert="$(grep -c . <<<"$avs")"
+      awk '{ printf "    %s/%s %s  ", substr($1, 9, 2), substr($1, 6, 2), substr($1, 12, 8); $1 = ""; sub(/^ +/, ""); print }' <<<"$avs" | traduire_nono | cut -c1-300
+      if grep -q 'handshake failed' <<<"$avs"; then
+        info "« handshake failed » : un programme de l'agent n'a pas accepté le certificat du relais de nono. Il doit faire confiance au fichier donné par SSL_CERT_FILE ; à vérifier avec sudo sage diagnostic-llm $APP_NOM (étape 4)"
+      fi
+    fi
+
+    if [ -n "$debut" ]; then
+      sous_titre "Ce qu'il a tenté hors de sa fiche depuis son déploiement, et quoi faire"
+      tent="$(integration 2>&1 || true)"
+    else
+      sous_titre "Ce qu'il a tenté hors de sa fiche sur 24 h, et quoi faire"
+      tent="$(integration --depuis "24 hours ago" 2>&1 || true)"
+    fi
+    printf '%s\n' "$tent"
+    n_tent="$(grep -oE '[0-9]+ tentative' <<<"$tent" | head -n1 | cut -d' ' -f1 || true)"
   else
+    sous_titre "Ce que le bac à sable a refusé"
     refus_resume "${sources[@]}"   # agent déployé avant le 10/12 : déduit de ce qu'il affiche
   fi
   rm -f "$repere" "$sortie"
+
+  # Le résumé en dernier : il reste à l'écran
+  titre "Résumé de $APP_NOM"
+  info "$etat_txt"
+  if [ ! -f "$AUDIT/agent-nono.log" ]; then avert "pas de journal de nono : ce que l'agent a tenté n'est pas connu → sudo sage deployer $APP_NOM"; return 0; fi
+  if [ "$n_avert" -gt 0 ]; then avert "$n_avert avertissement(s) de nono (ci-dessus)"; else ok "aucun avertissement de nono"; fi
+  if [ -n "$n_tent" ]; then avert "$n_tent tentative(s) hors de sa fiche, toutes bloquées : si l'agent en a besoin, la ligne à ajouter à la fiche est ci-dessus"
+  elif grep -q "pas en marche" <<<"${tent:-}"; then info "pas en marche : rien à regarder"
+  else ok "rien tenté hors de sa fiche"; fi
 }
 
 traces() {
@@ -1580,10 +1653,10 @@ traces() {
     if [ "$n_agent" -gt 0 ]; then
       local id_c debut_c avant=""
       id_c="$(compose ps -q cage 2>/dev/null | head -n1)"
-      debut_c="$(docker inspect -f '{{.State.StartedAt}}' "$id_c" 2>/dev/null || true)"
+      debut_c="$(docker inspect -f '{{.Created}}' "$id_c" 2>/dev/null || true)"
       if [ -n "$debut_c" ]; then
         local recents; recents="$(journalctl -k --since "@$(date -d "$debut_c" +%s)" 2>/dev/null | grep 'SAGE-REFUS' | grep -cF "SRC=$CAGE_IP " || true)"
-        [ "$recents" -ge "$n_agent" ] || avant=" ; $((n_agent - recents)) paquet(s) datent d'avant son dernier démarrage"
+        [ "$recents" -ge "$n_agent" ] || avant=" ; $((n_agent - recents)) paquet(s) datent d'avant son déploiement"
       fi
       info "venant de l'agent : $cx_agent destination(s) bloquée(s) ($n_agent paquets, le système réessaie)$avant"
     fi
@@ -1638,8 +1711,8 @@ traces() {
 
   # Le résumé en dernier : il reste à l'écran même quand le haut a défilé
   titre "Résumé de $APP_NOM"
-  if [ -n "$n_tent" ]; then avert "$n_tent tentative(s) hors de sa fiche depuis son démarrage, toutes bloquées → le détail : sudo sage journaux $APP_NOM"
-  elif grep -q "rien tenté" <<<"$tentatives"; then ok "rien tenté hors de sa fiche depuis son démarrage"
+  if [ -n "$n_tent" ]; then avert "$n_tent tentative(s) hors de sa fiche depuis son déploiement, toutes bloquées → le détail : sudo sage journaux $APP_NOM"
+  elif grep -q "rien tenté" <<<"$tentatives"; then ok "rien tenté hors de sa fiche depuis son déploiement"
   else info "$(sed 's/\x1b\[[0-9;]*m//g; s/^ *\[[A-Z ]*\] //' <<<"$tentatives" | head -n1)"; fi
   if [ -z "$dernier_ctrl" ]; then avert "jamais contrôlé → sudo sage controler $APP_NOM"
   elif [ "$e_ctrl" = 0 ]; then ok "dernier contrôle : $dernier_ctrl, 0 échec"
