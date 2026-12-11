@@ -82,7 +82,7 @@ flux:                    # le 1er est le flux principal (en général le LLM)
 
 Chaque flux a sa propre clé, rangée dans `/etc/sage/secrets/<agent>/<nom du flux>` et jamais lisible par l'agent : nono l'ajoute lui-même aux appels permis. Vraies clés : `sudo sage cle <agent>` (toutes, l'une après l'autre) ou `sudo sage cle <agent> <flux>`, puis `sudo sage deployer <agent>`.
 
-## Un vrai agent : sa configuration (kit du 04/12)
+## Un vrai agent : sa configuration
 
 Les agents du marché (opencode, OpenClaw, Hermes, Goose…) ont besoin de quatre choses de plus, toutes dans la fiche :
 
@@ -111,9 +111,9 @@ Docker ; un fichier dans `/app`, dans une zone système ou qui contient une clé
 un comportement déclaré « oui » que le bac à sable bloquerait de toute façon (installations, mises à jour, télémétrie, conteneurs).
 Les variables et secrets ne sont jamais donnés à nono lui-même : `HOME` de l'agent ne change rien au bac à sable.
 
-## Admettre un nouvel agent, pas à pas (méthode du 04/12)
+## Admettre un nouvel agent, pas à pas
 
-C'est la méthode suivie pour opencode le 04/12, valable pour tout agent :
+C'est la méthode suivie pour opencode, valable pour tout agent :
 
 1. **Recevoir** du fournisseur l'image (`.tar`), son empreinte par un autre canal, et le gabarit CSV rempli
    (bouton « Gabarit fournisseur » de la page) — ou au moins la commande `docker run` de sa documentation.

@@ -48,7 +48,7 @@ comportements:   # déclarés par le fournisseur
   root: non
 
 # Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: EXEMPLE À PROUVER (doc OpenClaw lue le 04/12) : LLM de SAGE seulement ; passerelles de messagerie non déclarées
+# q.destinations: EXEMPLE À PROUVER (doc OpenClaw) : LLM de SAGE seulement ; passerelles de messagerie non déclarées
 # q.llm: à régler dans openclaw.json : fournisseur compatible OpenAI, baseUrl = adresse du relais (SCALEWAY_BASE_URL) + /v1 — format à confirmer au premier essai
 # q.ecoute: passerelle sur le port 18789 (--port), --bind lan pour écouter hors de 127.0.0.1
 # q.motdepasse: OPENCLAW_GATEWAY_TOKEN (jeton Bearer) : créé par SAGE, ajouté par la porte d'entrée

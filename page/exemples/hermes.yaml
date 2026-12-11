@@ -52,7 +52,7 @@ comportements:   # déclarés par le fournisseur
   root: oui
 
 # Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: EXEMPLE À PROUVER (doc Hermes lue le 04/12) : LLM de SAGE seulement ; messageries non déclarées
+# q.destinations: EXEMPLE À PROUVER (doc Hermes) : LLM de SAGE seulement ; messageries non déclarées
 # q.llm: Hermes lit OPENAI_BASE_URL et OPENAI_API_KEY (fournisseur custom) : OPENAI_BASE_URL doit valoir l'adresse du relais + /v1 — à régler au premier essai
 # q.ecoute: API compatible OpenAI sur 8642, activée par API_SERVER_ENABLED, ouverte par API_SERVER_HOST=0.0.0.0
 # q.motdepasse: API_SERVER_KEY (Bearer) : créé par SAGE, ajouté par la porte d'entrée
