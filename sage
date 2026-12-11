@@ -26,6 +26,8 @@ TENIR LA VM À JOUR
   sage maj [--sans-systeme] [--sans-nono] [--sans-porte]
                                   mettre à jour Debian, Docker, nono et la porte d'entrée, puis tout recontrôler ;
                                   revient en arrière tout seul si un bac à sable ne tient plus
+  sage menage [--essai]           libérer de la place : vieilles preuves, cache Docker, journal système plafonné ;
+                                  se lance aussi seul chaque nuit vers 3 h (--essai : montre sans rien supprimer)
 
 GÉRER LES AGENTS
   sage ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
@@ -48,7 +50,7 @@ GÉRER LES AGENTS
 OBSERVER
   sage etat [agent]               tableau de bord de la VM et des agents ; avec un nom : le détail d'un agent
   sage journaux <agent> [lignes]  pour le déploiement : ce que l'agent affiche, et ce qu'il faut ajouter à sa fiche
-  sage traces <agent>             journaux de sécurité, pour le SOC : ce qui a été tenté et bloqué, contrôles, appels
+  sage traces <agent> [--tout]    journaux de sécurité, pour le SOC : ce qui a été tenté et bloqué, contrôles, appels
   sage diagnostic-llm <agent>     vérifier en 5 étapes le chemin de l'agent jusqu'à son LLM
 
 PROUVER (l'agent infiltré : un jumeau de l'agent, mêmes règles, sans le toucher)
@@ -170,7 +172,7 @@ sudo sage certificat <fichier du certificat> <fichier de la clé privée>
 EOF
     ;;
     acces) cat <<'EOF'
-sudo sage acces <appli> [--nouvelle-cle]
+sudo sage acces <agent> [--nouvelle-cle]
   Pour un agent INTERROGÉ (flux entrant de sa fiche) : ce qu'il faut donner à ceux qui l'appellent.
   Affiche l'adresse par la porte d'entrée (https://<VM>:<PORTE_PORT>/<appli>/…), les actions permises
   et la clé d'accès (à envoyer dans l'en-tête « Authorization: Bearer <clé> »).
@@ -178,6 +180,10 @@ sudo sage acces <appli> [--nouvelle-cle]
   --nouvelle-cle : en créer une nouvelle (l'ancienne cesse aussitôt de fonctionner).
   Un appel sans la clé, avec une mauvaise clé, une méthode ou un chemin non déclarés est refusé par la porte :
   il n'atteint jamais l'agent.
+  Pour essayer soi-même (VM de test) :
+    depuis la VM : curl -k -H "Authorization: Bearer $(sudo cat /etc/sage/porte/cles/<appli>)" https://127.0.0.1:8443/<appli>/<chemin>
+    dans un navigateur : la page de démonstration https://<VM>:8443/_sage/tester (depuis un PC sans accès
+    direct au port 8443 : ssh -L 8443:127.0.0.1:8443 <compte>@<VM>, puis https://localhost:8443/_sage/tester)
 EOF
     ;;
     secret) cat <<'EOF'
@@ -275,16 +281,31 @@ sudo sage journaux <appli> [lignes]
   On n'ouvre jamais le bac à sable à la main : on adapte l'usage de l'agent.
 EOF
     ;;
+    menage) cat <<'EOF'
+sudo sage menage [--essai]
+  Libère de la place sans toucher à ce qui sert : supprime les preuves plus vieilles que CONSERVATION_JOURS
+  (rapports de contrôle, sessions et journal de nono, journaux du kit ; 183 jours par défaut, à valider par le
+  SOC ou le DPO des HCL), archive le journal de nono de chaque agent au-delà de 10 Mo (3 copies gardées),
+  plafonne le journal système à 500 Mo, vide le cache de construction de Docker et les images sans nom.
+  Ne touche jamais actions.log ni cles.log, ni la version en service d'un agent, ni sa version précédente (:retour).
+  Affiche la place libérée. --essai : montre ce qui serait supprimé, sans rien faire.
+  Chaque nuit vers 3 h, le contrôle de nuit (service sage-nuit.timer, installé par « installer » ou au premier
+  ménage) fait ce ménage, vérifie les sources des mises à jour et la taille des données de chaque agent : un agent
+  au-delà de DONNEES_MAX_MO est arrêté (noté dans actions.log et dans « À faire » de sudo sage etat).
+  La place libre et le dernier ménage : sudo sage etat. Sous DISQUE_MINIMUM_MO libres, ajouter et deployer refusent.
+EOF
+    ;;
     traces) cat <<'EOF'
 sudo sage traces <agent>
   Les journaux de sécurité de l'agent, pour le SOC. Ne modifie rien. Dans l'ordre :
-  - ce que l'agent a tenté hors de sa fiche (journal de nono et pare-feu), avec la ligne à
-    ajouter à la fiche si c'est un oubli ;
+  - ce qu'il a tenté hors de sa fiche depuis son démarrage, une ligne par tentative (le détail et la
+    ligne à ajouter à la fiche : sudo sage journaux <agent>) ;
   - les refus du pare-feu sur 24 h (ceux de l'agent, et ceux des attaques du contrôle) ;
-  - les 5 derniers contrôles (✔ ou ✘ et le nombre d'échecs) ;
-  - les appels reçus par la porte d'entrée sur 24 h : transmis, refusés et pourquoi ;
-  - où sont les preuves (sessions nono, rapports, journaux du kit).
-  Tous les appels de la porte : sudo docker logs sage-porte
+  - les 3 derniers contrôles (✔ ou ✘ et le nombre d'échecs) ;
+  - les appels reçus par la porte d'entrée sur 24 h, et les 6 derniers : transmis ou refusés, et par qui ;
+  - où sont les preuves ;
+  - en dernier, un résumé en 3 lignes, qui reste à l'écran.
+  --tout : sans limite (toutes les tentatives, tous les contrôles, tous les appels de la porte sur 24 h).
 EOF
     ;;
     diagnostic-llm) cat <<'EOF'
@@ -418,6 +439,7 @@ installer() {
   etape 00-prereqs
   etape 10-docker
   etape 20-isolation
+  installer_nuit
 }
 
 verifier() {
@@ -492,6 +514,7 @@ generer() {
     info "fiche créée depuis le modèle du kit : $fiche"
   fi
   [ -f "$fiche" ] || erreur "fiche introuvable : $fiche" "l'envoyer d'abord depuis le PC (scp … ~), puis vérifier son nom : ls ~/*.yaml"
+  garde_fou_disque
   if ! python3 -c 'import yaml' 2>/dev/null; then
     info "installation de python3-yaml (lecture des fiches)"
     apt-get install -y -qq python3-yaml >/dev/null || erreur "installation de python3-yaml impossible (nécessaire pour lire les fiches)" "vérifier l'accès aux dépôts Debian : sudo apt-get update ; puis sudo apt-get install -y python3-yaml"
@@ -1039,6 +1062,7 @@ deployer() {
   local applis=("$@")
   [ "${#applis[@]}" -gt 0 ] || read -ra applis <<<"$APPLIS"
   [ "${#applis[@]}" -gt 0 ] || erreur "aucun agent à déployer (APPLIS vide dans $CONFIG)" "ajouter un agent : sudo sage ajouter ~/<agent>.yaml"
+  garde_fou_disque
   local a
   # Capacité de la VM d'abord, pour TOUTES les applis demandées : si l'une ne tient pas, rien n'est touché
   for a in "${applis[@]}"; do
@@ -1194,6 +1218,7 @@ desinstaller_etapes() {
   while read -r f; do iptables -F "$f"; iptables -X "$f"; done < <(iptables -S | awk '$1=="-N" && $2 ~ /^SAGE-/ {print $2}')
   systemctl list-units --all --plain --no-legend 'sage-*' | awk '{print $1}' | xargs -r systemctl disable --now >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/sage-pare-feu@.service /etc/systemd/system/multi-user.target.wants/sage-pare-feu@*.service
+  rm -f /etc/systemd/system/sage-nuit.service /etc/systemd/system/sage-nuit.timer /etc/systemd/journald.conf.d/sage.conf
   systemctl daemon-reload
   ok "règles et chaînes SAGE-… retirées, services sage-pare-feu supprimés"
 
@@ -1296,30 +1321,30 @@ acces() {
     read -rp "Nouvelle clé d'accès pour $APP_NOM : l'ancienne cessera aussitôt de fonctionner. Retaper son nom pour confirmer : " reponse
     [ "$reponse" = "$APP_NOM" ] || erreur "confirmation incorrecte : rien n'a été fait" "relancer et retaper exactement le nom de l'agent ($APP_NOM)"
     rm -f "$f"
-    etape 60-porte
+    local detail; detail="$(journal_detail nouvelle-cle)"
+    etape 60-porte >"$detail" 2>&1 || erreur "la porte d'entrée n'a pas pris la nouvelle clé (détail : $detail)" "relancer : sudo sage deployer $APP_NOM"
+    chmod 640 "$detail"
     install -d -m 750 "$VARLOG_DIR/deploiements"
     echo "$(date -Is) nouvelle clé d'accès pour $APP_NOM par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/cles.log"
+    ok "nouvelle clé en service, l'ancienne ne fonctionne plus (les autres agents n'ont pas été coupés)"
   fi
   [ -s "$f" ] || erreur "pas encore de clé d'accès : déployer d'abord l'agent (sudo sage deployer $APP_NOM)"
   local ip; ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
-  titre "Accès à $APP_NOM (flux entrant « $ENTRANT_NOM »)"
-  info "adresse : https://${ip:-<VM>}:$PORTE_PORT/$APP_NOM/<chemin>   (porte d'entrée de la VM)"
+  titre "Accès à $APP_NOM"
+  echo "  adresse  : https://${ip:-<VM>}:$PORTE_PORT/$APP_NOM/"
   if [ -n "$ENTRANT_ACTIONS" ]; then
-    local a; IFS=';' read -r -a _acts <<< "$ENTRANT_ACTIONS"
-    for a in "${_acts[@]}"; do info "permis : ${a%% *} /$APP_NOM${a#* }"; done
+    local a premier=1; IFS=';' read -r -a _acts <<< "$ENTRANT_ACTIONS"
+    for a in "${_acts[@]}"; do
+      if [ "$premier" -eq 1 ]; then echo "  permis   : ${a%% *} /$APP_NOM${a#* }"; premier=0
+      else echo "             ${a%% *} /$APP_NOM${a#* }"; fi
+    done
   else
-    avert "aucune action déclarée : tous les chemins de l'agent sont joignables"
+    echo "  permis   : tous les chemins de l'agent (aucune action déclarée dans sa fiche)"
   fi
-  info "en-tête à envoyer : Authorization: Bearer <clé>"
+  echo "  en-tête  : Authorization: Bearer <clé>"
+  echo "  clé      : $(cat "$f")"
   echo
-  echo "  clé d'accès : $(cat "$f")"
-  echo
-  avert "à transmettre à l'appelant par un canal sûr ; elle n'est écrite dans aucun journal"
-  [ "$MODE" = "prod" ] || info "exemple depuis la VM : curl -k -H \"Authorization: Bearer \$(sudo cat $f)\" https://127.0.0.1:$PORTE_PORT/$APP_NOM/…"
-  if [ "$MODE" = "test" ]; then
-    info "page de démonstration (VM de test, dans un navigateur) : https://${ip:-<VM>}:$PORTE_PORT/_sage/tester"
-    info "  depuis un PC sans accès direct au port $PORTE_PORT : ssh -L $PORTE_PORT:127.0.0.1:$PORTE_PORT <compte>@<VM>, puis https://localhost:$PORTE_PORT/_sage/tester"
-  fi
+  avert "la clé se transmet à l'appelant par un canal sûr ; elle n'est écrite dans aucun journal"
 }
 
 # ====================================================================== OBSERVER ET PROUVER
@@ -1360,6 +1385,11 @@ etat_ligne() {
   elif [ -s "$PORTE_DIR/cles/$APP_NOM" ]; then porte="/$APP_NOM/"
   else porte="✘ sans clé"; c_porte="$C_ROUGE"; echo "P|✘|interrogé, mais sans clé d'accès → sudo sage deployer $APP_NOM"; fi
   iptables -S "SAGE-${APP_NOM:0:15}" >/dev/null 2>&1 || echo "P|✘|pare-feu absent → sudo sage deployer $APP_NOM"
+  local de dt; read -r de dt < <(donnees_etat)
+  case "$de" in
+    depasse) echo "P|✘|données $(mo_lisible "$dt"), au-delà de la limite de $(mo_lisible "$DONNEES_MAX_MO") : arrêté par le contrôle de nuit → faire le tri dans $DONNEES, ou relever DONNEES_MAX_MO dans $CONFIG" ;;
+    avert) echo "P|⚠|données $(mo_lisible "$dt"), plus de 80 % de la limite de $(mo_lisible "$DONNEES_MAX_MO") → faire le tri dans $DONNEES, ou relever DONNEES_MAX_MO dans $CONFIG" ;;
+  esac
   if [ -n "$AGENT_SECRETS" ]; then
     local x v; IFS=';' read -r -a _l <<< "$AGENT_SECRETS"
     for x in "${_l[@]}"; do v="${x%%:*}"; [ -s "$SECRETS_AGENT/$v" ] || echo "P|✘|secret propre $v absent → sudo sage deployer $APP_NOM"; done
@@ -1399,6 +1429,12 @@ etat_detail() {
     else ko "interrogé, mais sans clé d'accès → sudo sage deployer $APP_NOM"; fi
   fi
   info "limites : mémoire $MEM_LIMIT, $CPU_LIMIT CPU, $PIDS_LIMIT processus, /tmp $TMP_LIMIT"
+  local de dt; read -r de dt < <(donnees_etat)
+  case "$de" in
+    depasse) ko "données : $(mo_lisible "$dt"), au-delà de la limite de $(mo_lisible "$DONNEES_MAX_MO") ($DONNEES)" ;;
+    avert) avert "données : $(mo_lisible "$dt"), plus de 80 % de la limite de $(mo_lisible "$DONNEES_MAX_MO") ($DONNEES)" ;;
+    *) info "données : $(mo_lisible "$dt") sur $(mo_lisible "$DONNEES_MAX_MO") permis ($DONNEES)" ;;
+  esac
   # shellcheck disable=SC2012
   dernier="$(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n1 || true)"
   if [ -n "$dernier" ]; then info "dernier contrôle : $(date_rapport "$dernier"), $(jq -r '.echecs' "$dernier") échec(s) ($dernier)"
@@ -1438,6 +1474,8 @@ etat() {
     echo "  $(case_ 18 "" "agent") $(case_ 16 "" "état") $(case_ 20 "" "clés") $(case_ 14 "" "porte") dernier contrôle"
     printf '%s' "$tableau"
   fi
+  local disque; disque="$(disque_etat)"
+  problemes+="$(grep '^P|' <<<"$disque" | awk -F'|' '{ print $2 " " $3 }' || true)"$'\n'
   if [ -s "$SOURCES_ETAT" ] && grep -q '^[^#]' "$SOURCES_ETAT"; then
     problemes+="$(grep '^[^#]' "$SOURCES_ETAT" | sed "s|^|⚠ mises à jour : |; s|\$| ($(head -n1 "$SOURCES_ETAT" | sed 's/^# //'))|")"$'\n'
   fi
@@ -1461,6 +1499,11 @@ etat() {
       else ok "certificat valable jusqu'au $fin"; fi
     fi
   fi
+  sous_titre "Disque"
+  local l
+  while IFS='|' read -r _ k l; do
+    case "$k" in ok) ok "$l" ;; avert) avert "$l" ;; ko) ko "$l" ;; *) info "$l" ;; esac
+  done < <(grep '^L|' <<<"$disque")
   echo
   info "détail d'un agent : sudo sage etat <agent> ; ce qu'il a tenté : sudo sage traces <agent>"
 }
@@ -1512,56 +1555,96 @@ journaux() {
 traces() {
   charger_config
   charger_appli "${1:-}"
+  local n_ctrl=3 n_appels=6
+  case "${2:-}" in
+    "") ;; --tout) n_ctrl=100000; n_appels=100000; export TENTATIVES_MAX=100000 ;;
+    *) erreur "option inconnue : $2 (rien n'a été fait)" "sudo sage traces $APP_NOM [--tout]" ;;
+  esac
   titre "Journaux de sécurité de $APP_NOM"
+  local tentatives n_tent dernier_ctrl="" e_ctrl="" resume_porte=""
 
   sous_titre "Ce qu'il a tenté hors de sa fiche"
-  integration || true
+  tentatives="$(integration --liste 2>&1 || true)"
+  printf '%s\n' "$tentatives"
+  n_tent="$(grep -oE '[0-9]+ tentative' <<<"$tentatives" | head -n1 | cut -d' ' -f1 || true)"
 
   sous_titre "Pare-feu, sur 24 h"
   local prefixe="${CAGE_SUBNET%.*}." refus total n_agent   # ex. 172.30.10. (réseaux en /24)
   refus="$(journalctl -k --since '-24h' 2>/dev/null | grep 'SAGE-REFUS' | grep -F "SRC=$prefixe" || true)"
   total="$(grep -c . <<<"$refus" || true)"; n_agent="$(grep -cF "SRC=$CAGE_IP " <<<"$refus" || true)"
-  if [ "$total" -eq 0 ]; then ok "aucun paquet refusé"
-  else info "$total paquets refusés : $n_agent venant de l'agent (ses tentatives sont expliquées plus haut), $((total - n_agent)) venant des attaques du contrôle (normal)"; fi
+  local cx_agent cx_ctrl
+  cx_agent="$(grep -F "SRC=$CAGE_IP " <<<"$refus" | grep -oE 'DST=[^ ]+|DPT=[0-9]+' | paste -d: - - | sort -u | grep -c . || true)"
+  cx_ctrl="$(grep -vF "SRC=$CAGE_IP " <<<"$refus" | grep -oE 'DST=[^ ]+|DPT=[0-9]+' | paste -d: - - | sort -u | grep -c . || true)"
+  if [ "$total" -eq 0 ]; then ok "rien de bloqué"
+  else
+    if [ "$n_agent" -gt 0 ]; then
+      local id_c debut_c avant=""
+      id_c="$(compose ps -q cage 2>/dev/null | head -n1)"
+      debut_c="$(docker inspect -f '{{.State.StartedAt}}' "$id_c" 2>/dev/null || true)"
+      if [ -n "$debut_c" ]; then
+        local recents; recents="$(journalctl -k --since "@$(date -d "$debut_c" +%s)" 2>/dev/null | grep 'SAGE-REFUS' | grep -cF "SRC=$CAGE_IP " || true)"
+        [ "$recents" -ge "$n_agent" ] || avant=" ; $((n_agent - recents)) paquet(s) datent d'avant son dernier démarrage"
+      fi
+      info "venant de l'agent : $cx_agent destination(s) bloquée(s) ($n_agent paquets, le système réessaie)$avant"
+    fi
+    [ "$((total - n_agent))" -eq 0 ] || info "venant des attaques du contrôle : $cx_ctrl destination(s) bloquée(s) ($((total - n_agent)) paquets) — normal, c'est le contrôle qui les tente"
+  fi
 
-  sous_titre "Contrôles (les 5 derniers)"
+  if [ "$n_ctrl" -eq 3 ]; then sous_titre "Contrôles (les 3 derniers)"; else sous_titre "Contrôles (tous)"; fi
   local r e
   # shellcheck disable=SC2012
-  for r in $(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n 5); do
+  for r in $(ls -1t "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null | head -n "$n_ctrl"); do
     e="$(jq -r '.echecs' "$r" 2>/dev/null || echo '?')"
+    [ -n "$dernier_ctrl" ] || { dernier_ctrl="$(date_rapport "$r")"; e_ctrl="$e"; }
     if [ "$e" = 0 ]; then echo "    ${C_VERT}✔${C_NORMAL} $(date_rapport "$r")  $(case_ 9 "" "$(basename "$r" | cut -d- -f1)") 0 échec"
     else echo "    ${C_ROUGE}✘${C_NORMAL} $(date_rapport "$r")  $(case_ 9 "" "$(basename "$r" | cut -d- -f1)") $e échec(s) → $r"; fi
   done
-  [ -n "$(ls "$RAPPORTS"/controle-*.json "$RAPPORTS"/demo-*.json 2>/dev/null)" ] || avert "jamais contrôlé → sudo sage controler $APP_NOM"
+  [ -n "$dernier_ctrl" ] || avert "jamais contrôlé → sudo sage controler $APP_NOM"
 
   if [ -n "$ENTRANT_PORT" ] && docker ps -a --format '{{.Names}}' | grep -qx sage-porte; then
     sous_titre "Porte d'entrée, sur 24 h"
     local appels; appels="$(docker logs --since 24h sage-porte 2>/dev/null | grep -F -e "agent=$APP_NOM " -e " \"[A-Z]* /$APP_NOM/" || true)"
-    if [ -z "$appels" ]; then info "aucun appel"
+    if [ -z "$appels" ]; then info "aucun appel"; resume_porte="aucun appel sur 24 h"
     else
       # Format de la porte (lib/60-porte.sh) : date IP agent=… "MÉTHODE /chemin" code durée
-      awk '{ code = $(NF-1); n++
+      resume_porte="$(awk '{ code = $(NF-1); n++
              if (code ~ /^[23]/) ok++; else if (code == 401) k++; else if (code == 403) m++; else if (code == 404) c++; else a++ }
-           END { printf "  [INFO ] %d appels : %d transmis à l'"'"'agent, %d refusés par la porte (clé absente ou fausse : %d, méthode non déclarée : %d, chemin non déclaré : %d)%s\n",
-                        n, ok, k + m + c, k, m, c, (a ? ", " a " autre(s) réponse(s)" : "") }' <<<"$appels"
-      if grep -qE '" (401|403|404) ' <<<"$appels"; then
-        echo "    derniers refus (heure UTC) :"
-        # Le jumeau du contrôle prend son adresse dans la moitié haute du réseau de l'agent (.128 à .254)
-        grep -E '" (401|403|404) ' <<<"$appels" | tail -n 5 | awk -v reseau="$prefixe" '
-          { gsub(/"/, ""); code = $(NF-1)
-            raison = (code == 401 ? "clé absente ou fausse" : code == 403 ? "méthode non déclarée" : "chemin non déclaré")
-            n = split($2, o, "."); qui = (index($2, reseau) == 1 && o[n] + 0 >= 128 ? "attaque du contrôle" : "depuis " $2)
-            printf "      %s  %-6s %-38s → %s %s (%s)\n", substr($1, 12, 5), $4, $5, code, raison, qui }'
-      fi
+           END { printf "%d appels : %d transmis à l'"'"'agent, %d refusés par la porte (clé absente ou fausse : %d, méthode non déclarée : %d, chemin non déclaré : %d)%s",
+                        n, ok, k + m + c, k, m, c, (a ? ", " a " en erreur" : "") }' <<<"$appels")"
+      info "$resume_porte"
+      local reels; reels="$(awk -v reseau="$prefixe" '{ n = split($2, o, "."); if (!(index($2, reseau) == 1 && o[n] + 0 >= 128)) c++ } END { print c + 0 }' <<<"$appels")"
+      if [ "$reels" -eq 0 ]; then info "tous ces appels viennent du contrôle : aucun vrai appelant sur 24 h"
+      else info "dont $reels venant de vrais appelants (les autres viennent du contrôle)"; fi
+      if [ "$n_appels" -eq 6 ]; then echo "    derniers appels (date et heure UTC) :"; else echo "    tous les appels (date et heure UTC) :"; fi
+      # Le jumeau du contrôle prend son adresse dans la moitié haute du réseau de l'agent (.128 à .254)
+      tail -n "$n_appels" <<<"$appels" | awk -v reseau="$prefixe" -v agent="$APP_NOM" '
+        { gsub(/"/, ""); code = $(NF-1)
+          if (code ~ /^[23]/) quoi = "transmis à l'"'"'agent"
+          else if (code == 401) quoi = "refusé : clé absente ou fausse"
+          else if (code == 403) quoi = "refusé : méthode non déclarée"
+          else if (code == 404) quoi = "refusé : chemin non déclaré"
+          else quoi = "erreur de l'"'"'agent ou délai dépassé"
+          n = split($2, o, "."); qui = (index($2, reseau) == 1 && o[n] + 0 >= 128 ? "contrôle" : "appelant " $2)
+          chemin = (index($5, "/" agent "/") == 1 ? $5 : "/" agent $5)   # appel transmis : la porte note le chemin vu par l'"'"'agent
+          printf "      %s/%s %s  %-6s %-34s → %s %s (%s)\n", substr($1, 9, 2), substr($1, 6, 2), substr($1, 12, 5), $4, chemin, code, quoi, qui }'
+      [ "$n_appels" -ne 6 ] || echo "    tous les appels, les contrôles et les tentatives : sudo sage traces $APP_NOM --tout"
     fi
   fi
 
   sous_titre "Où sont les preuves"
-  echo "    sessions de nono : $(find "$AUDIT" -name 'session.json' 2>/dev/null | wc -l) dans $AUDIT, et son journal agent-nono.log"
-  echo "    rapports de contrôle : $RAPPORTS"
+  echo "    nono : $(find "$AUDIT" -name 'session.json' 2>/dev/null | wc -l) sessions et son journal agent-nono.log dans $AUDIT ; contrôles : $RAPPORTS"
   # shellcheck disable=SC2012  # noms générés par le kit (date-heure-commande.log)
-  echo "    journaux du kit : $VARLOG_DIR/deploiements (derniers : $(ls -1t "$VARLOG_DIR"/deploiements/*-tout.log "$VARLOG_DIR"/deploiements/*-ajouter.log "$VARLOG_DIR"/deploiements/*-deployer.log 2>/dev/null | head -n 3 | while read -r r; do printf '%s %s, ' "$(date_rapport "$r")" "$(basename "$r" .log | cut -d- -f3-)"; done | sed 's/, $//'))"
-  [ -z "$ENTRANT_PORT" ] || echo "    tous les appels de la porte : sudo docker logs sage-porte"
+  echo "    kit : $VARLOG_DIR/deploiements (derniers : $(ls -1t "$VARLOG_DIR"/deploiements/*-tout.log "$VARLOG_DIR"/deploiements/*-ajouter.log "$VARLOG_DIR"/deploiements/*-deployer.log "$VARLOG_DIR"/deploiements/*-maj.log 2>/dev/null | head -n 3 | while read -r r; do printf '%s %s, ' "$(date_rapport "$r")" "$(basename "$r" .log | cut -d- -f3-)"; done | sed 's/, $//'))"
+
+  # Le résumé en dernier : il reste à l'écran même quand le haut a défilé
+  titre "Résumé de $APP_NOM"
+  if [ -n "$n_tent" ]; then avert "$n_tent tentative(s) hors de sa fiche depuis son démarrage, toutes bloquées → le détail : sudo sage journaux $APP_NOM"
+  elif grep -q "rien tenté" <<<"$tentatives"; then ok "rien tenté hors de sa fiche depuis son démarrage"
+  else info "$(sed 's/\x1b\[[0-9;]*m//g; s/^ *\[[A-Z ]*\] //' <<<"$tentatives" | head -n1)"; fi
+  if [ -z "$dernier_ctrl" ]; then avert "jamais contrôlé → sudo sage controler $APP_NOM"
+  elif [ "$e_ctrl" = 0 ]; then ok "dernier contrôle : $dernier_ctrl, 0 échec"
+  else ko "dernier contrôle : $dernier_ctrl, $e_ctrl échec(s) → sudo sage controler $APP_NOM"; fi
+  [ -z "$resume_porte" ] || info "porte d'entrée, sur 24 h : $(sed -E 's/ par la porte \(.*\)//; s/ à l.agent//' <<<"$resume_porte")"
 }
 
 diagnostic_llm() {
@@ -1701,6 +1784,209 @@ attaques() {
   fi
 }
 
+# ====================================================================== DISQUE, MÉNAGE ET CONTRÔLE DE NUIT
+# Ce qui grossit sur une VM SAGE : les preuves (rapports, sessions et journal de nono, journaux du kit), le journal
+# système, et surtout Docker (cache de construction à chaque déploiement, anciennes images). Le ménage garde toujours
+# les preuves récentes (CONSERVATION_JOURS), la version en service de chaque image et la précédente (:retour),
+# et ne touche jamais actions.log ni cles.log (qui a fait quoi, qui a changé une clé).
+NUIT_ETAT="$VARLIB_DIR/nuit.etat"
+
+mo_lisible() { awk -v m="${1:-0}" 'BEGIN { if (m >= 1024) printf "%.1f Go", m / 1024; else printf "%d Mo", m }' | sed 's/\./,/'; }
+# docker_mo <taille Docker> : « 483.1MB », « 1.2GB », « 0B » → mégaoctets entiers
+docker_mo() { awk -v s="${1:-0B}" 'BEGIN { n = s + 0; u = s; sub(/^[0-9.]+/, "", u)
+  f = (u == "kB" ? 1/1000 : u == "MB" ? 1 : u == "GB" ? 1000 : u == "TB" ? 1000000 : 0); printf "%d", n * f + 0.5 }'; }
+taille_mo() { du -sm "$@" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }'; }
+
+# disque_etat : les lignes de la partie Disque de « sage etat » ; écrit « P|marque|texte » pour « À faire »
+disque_etat() {
+  local libre total pc docker_mo recup journal_mo sage_mo
+  read -r total libre < <(df -Pm / | awk 'NR == 2 { print $2, $4 }')
+  pc=$(( (total - libre) * 100 / (total > 0 ? total : 1) ))
+  if [ "$libre" -lt "$DISQUE_MINIMUM_MO" ]; then
+    echo "L|ko|$(mo_lisible "$libre") libres sur $(mo_lisible "$total") ($pc % utilisés) : sous le minimum de $(mo_lisible "$DISQUE_MINIMUM_MO"), plus aucun déploiement"
+    echo "P|✘|disque presque plein : $(mo_lisible "$libre") libres → sudo sage menage"
+  elif [ "$libre" -lt $((DISQUE_MINIMUM_MO * 3)) ]; then
+    echo "L|avert|$(mo_lisible "$libre") libres sur $(mo_lisible "$total") ($pc % utilisés)"
+    echo "P|⚠|disque : $(mo_lisible "$libre") libres → sudo sage menage"
+  else
+    echo "L|ok|$(mo_lisible "$libre") libres sur $(mo_lisible "$total") ($pc % utilisés)"
+  fi
+  sage_mo="$(taille_mo "$VARLOG_DIR" "$VARLIB_DIR")"
+  journal_mo="$(taille_mo /var/log/journal)"
+  docker_mo="$(taille_mo /var/lib/docker)"
+  recup="$(docker system df --format '{{.Type}}|{{.Reclaimable}}' 2>/dev/null | awk -F'|' '$1 == "Build Cache" { print $2 }' | awk '{ print $1 }')"
+  echo "L|info|SAGE (preuves, données des agents) $(mo_lisible "$sage_mo") · Docker $(mo_lisible "$docker_mo") (dont $(mo_lisible "$(docker_mo "$recup")") de cache récupérable) · journal système $(mo_lisible "$journal_mo")"
+  if [ -s "$NUIT_ETAT" ]; then
+    echo "L|info|dernier ménage : $(head -n1 "$NUIT_ETAT")"
+  elif systemctl is-enabled --quiet sage-nuit.timer 2>/dev/null; then
+    echo "L|info|ménage de nuit programmé (chaque nuit vers 3 h), pas encore passé"
+  else
+    echo "L|avert|ménage de nuit pas installé"
+    echo "P|⚠|ménage de nuit pas installé → sudo sage menage (il l'installe)"
+  fi
+}
+
+# garde_fou_disque : refuse un déploiement quand le disque est presque plein (une image se construit en Go)
+garde_fou_disque() {
+  local libre; libre="$(df -Pm / | awk 'NR == 2 { print $4 }')"
+  [ "$libre" -ge "$DISQUE_MINIMUM_MO" ] || erreur "disque presque plein : $(mo_lisible "$libre") libres, il en faut au moins $(mo_lisible "$DISQUE_MINIMUM_MO") pour déployer (rien n'a été fait)" \
+    "libérer de la place : sudo sage menage (sans risque : il garde les preuves récentes et les versions en service)" \
+    "voir ce qui prend la place : sudo sage etat"
+}
+
+# donnees_etat : taille des données de l'agent chargé par rapport à DONNEES_MAX_MO ; « ok », « avert » ou « depasse »
+donnees_etat() {
+  local t; t="$(taille_mo "$DONNEES")"
+  if [ "$t" -ge "$DONNEES_MAX_MO" ]; then echo "depasse $t"
+  elif [ "$t" -ge $((DONNEES_MAX_MO * 8 / 10)) ]; then echo "avert $t"
+  else echo "ok $t"; fi
+}
+
+# installer_nuit : le contrôle de nuit (ménage, sources des mises à jour, données des agents), chaque nuit vers 3 h
+installer_nuit() {
+  cat > /etc/systemd/system/sage-nuit.service <<EOF
+[Unit]
+Description=SAGE : ménage et contrôle de nuit
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sage nuit
+EOF
+  cat > /etc/systemd/system/sage-nuit.timer <<EOF
+[Unit]
+Description=SAGE : ménage et contrôle de nuit, chaque nuit vers 3 h
+
+[Timer]
+OnCalendar=*-*-* 03:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now sage-nuit.timer >/dev/null 2>&1 && ok "ménage de nuit programmé : chaque nuit vers 3 h (sudo systemctl list-timers sage-nuit.timer)" \
+    || avert "ménage de nuit : programmation impossible (systemctl enable sage-nuit.timer)"
+}
+
+menage() {
+  charger_config
+  local essai=0
+  case "${1:-}" in
+    "") ;; --essai) essai=1 ;;
+    *) erreur "option inconnue : $1 (rien n'a été fait)" "sudo sage menage [--essai]" ;;
+  esac
+  local j="$CONSERVATION_JOURS" avant apres f n total=0 r_preuves="rien de plus vieux que ${CONSERVATION_JOURS} jours" r_nono=0 r_journal r_docker
+  local mention=""; [ "$essai" -eq 0 ] || mention=" (essai : rien n'est supprimé)"
+  titre "Ménage — preuves gardées $j jours$mention"
+  avant="$(df -Pm / | awk 'NR == 2 { print $4 }')"
+
+  # 1. Preuves plus vieilles que la durée de conservation (jamais actions.log ni cles.log)
+  local liste; liste="$(mktemp)"
+  {
+    find "$VARLOG_DIR"/*/rapports -maxdepth 1 -type f -mtime +"$j" 2>/dev/null
+    find "$VARLOG_DIR"/*/audit -mindepth 1 -maxdepth 1 -type d -mtime +"$j" 2>/dev/null
+    find "$VARLOG_DIR"/deploiements -maxdepth 1 -type f -mtime +"$j" ! -name actions.log ! -name cles.log 2>/dev/null
+  } > "$liste"
+  n="$(grep -c . "$liste" || true)"
+  if [ "$n" -eq 0 ]; then ok "preuves : rien de plus vieux que $j jours"
+  else
+    f="$(xargs -r -d '\n' du -scm < "$liste" 2>/dev/null | tail -n1 | awk '{ print $1 }')"
+    r_preuves="$n élément(s) de plus de $j jours ($(mo_lisible "$f"))"
+    if [ "$essai" -eq 1 ]; then info "preuves : $n élément(s) de plus de $j jours seraient supprimés ($(mo_lisible "$f"))"
+    else xargs -r -d '\n' rm -rf < "$liste"; ok "preuves : $n élément(s) de plus de $j jours supprimés ($(mo_lisible "$f"))"; total=$((total + f)); fi
+  fi
+  rm -f "$liste"
+
+  # 2. Journal de nono de chaque agent : au-delà de 10 Mo, copié en .1 (3 copies gardées) puis vidé sur place
+  #    (nono garde le fichier ouvert : on ne le déplace pas, on le vide, rien n'est perdu)
+  local log
+  for log in "$VARLOG_DIR"/*/audit/agent-nono.log; do
+    [ -f "$log" ] || continue
+    if [ "$(stat -c %s "$log")" -gt 10485760 ]; then
+      r_nono=$((r_nono + 1))
+      if [ "$essai" -eq 1 ]; then info "$(basename "$(dirname "$(dirname "$log")")") : journal de nono de $(mo_lisible "$(taille_mo "$log")") serait archivé (3 copies gardées)"
+      else
+        rm -f "$log.3"; [ ! -f "$log.2" ] || mv -f "$log.2" "$log.3"; [ ! -f "$log.1" ] || mv -f "$log.1" "$log.2"
+        cp -p "$log" "$log.1" && : > "$log"
+        ok "$(basename "$(dirname "$(dirname "$log")")") : journal de nono archivé ($log.1, 3 copies gardées)"
+      fi
+    fi
+  done
+
+  # 3. Journal système plafonné (refus du pare-feu, sudo) : 500 Mo
+  if [ "$essai" -eq 0 ]; then
+    if [ ! -f /etc/systemd/journald.conf.d/sage.conf ]; then
+      install -d /etc/systemd/journald.conf.d
+      printf '# Posé par SAGE : le journal système ne dépasse pas 500 Mo\n[Journal]\nSystemMaxUse=500M\n' > /etc/systemd/journald.conf.d/sage.conf
+      systemctl restart systemd-journald
+    fi
+    journalctl --vacuum-size=500M >/dev/null 2>&1 || true
+    ok "journal système : plafonné à 500 Mo ($(mo_lisible "$(taille_mo /var/log/journal)") aujourd'hui)"
+  else
+    info "journal système : $(mo_lisible "$(taille_mo /var/log/journal)") (serait plafonné à 500 Mo)"
+  fi
+
+  # 4. Docker : cache de construction et images qu'aucun agent n'utilise (la version en service et :retour restent)
+  r_journal="$(mo_lisible "$(taille_mo /var/log/journal)")"
+  local cache; cache="$(docker system df --format '{{.Type}}|{{.Reclaimable}}' 2>/dev/null | awk -F'|' '$1 == "Build Cache" { print $2 }' | awk '{ print $1 }')"
+  if [ "$essai" -eq 1 ]; then
+    info "Docker : $(mo_lisible "$(docker_mo "$cache")") de cache de construction et $(docker images -f dangling=true -q | wc -l) image(s) sans nom seraient supprimés"
+  else
+    docker builder prune -af >/dev/null 2>&1 || true
+    docker image prune -f >/dev/null 2>&1 || true
+    ok "Docker : cache de construction vidé ($(mo_lisible "$(docker_mo "$cache")")) et images sans nom supprimées ; versions en service et :retour gardées"
+  fi
+
+  apres="$(df -Pm / | awk 'NR == 2 { print $4 }')"
+  r_docker="$(mo_lisible "$(docker_mo "$cache")")"
+  # Le résumé en dernier : il reste à l'écran
+  if [ "$essai" -eq 1 ]; then
+    titre "Résumé — ce que le ménage ferait (rien n'a été supprimé)"
+    info "preuves : $r_preuves"
+    info "journaux de nono à archiver : $r_nono"
+    info "journal système : $r_journal (plafonné à 500 Mo)"
+    info "Docker : $r_docker de cache de construction"
+    info "pour le faire : sudo sage menage"
+    return 0
+  fi
+  titre "Résumé du ménage"
+  ok "preuves supprimées : $r_preuves"
+  ok "journaux de nono archivés : $r_nono"
+  ok "journal système : $(mo_lisible "$(taille_mo /var/log/journal)") (plafond 500 Mo)"
+  ok "Docker : $r_docker de cache de construction libérés"
+  ok "place libre : $(mo_lisible "$avant") → $(mo_lisible "$apres") ($(mo_lisible $((apres > avant ? apres - avant : 0))) libérés)"
+  info "gardés : les preuves de moins de $j jours, actions.log et cles.log, la version en service de chaque agent et la précédente"
+  install -d -m 755 "$VARLIB_DIR"
+  echo "$(date '+%d/%m %H:%M'), $(mo_lisible $((apres > avant ? apres - avant : 0))) libérés" > "$NUIT_ETAT"
+  echo "$(date -Is) menage par ${SUDO_USER:-root} : $(mo_lisible $((apres > avant ? apres - avant : 0))) libérés" >> "$VARLOG_DIR/deploiements/actions.log"
+  systemctl is-enabled --quiet sage-nuit.timer 2>/dev/null || installer_nuit
+}
+
+# nuit : lancé par sage-nuit.timer. Ménage, sources des mises à jour, et données des agents (un agent au-delà de sa
+# limite est arrêté : il remplirait le disque de la VM et ferait tomber les autres)
+nuit() {
+  charger_config
+  menage ""
+  titre "Sources des mises à jour"
+  verifier_sources || true
+  titre "Données des agents (limite : $(mo_lisible "$DONNEES_MAX_MO") par agent)"
+  local a e t
+  for a in $APPLIS; do
+    ( charger_appli "$a" >/dev/null 2>&1 || exit 0
+      read -r e t < <(donnees_etat)
+      case "$e" in
+        depasse)
+          compose stop cage >/dev/null 2>&1 || true
+          echo "$(date -Is) $APP_NOM arrêté par le contrôle de nuit : données $(mo_lisible "$t") > limite $(mo_lisible "$DONNEES_MAX_MO")" >> "$VARLOG_DIR/deploiements/actions.log"
+          ko "$APP_NOM arrêté : ses données font $(mo_lisible "$t"), au-delà de la limite de $(mo_lisible "$DONNEES_MAX_MO")" ;;
+        avert) avert "$APP_NOM : données $(mo_lisible "$t"), plus de 80 % de la limite" ;;
+        *) ok "$APP_NOM : données $(mo_lisible "$t")" ;;
+      esac ) || true
+  done
+}
+
 # ====================================================================== AIGUILLAGE
 ACTION="${1:-aide}"; shift || true
 case "$ACTION" in
@@ -1728,6 +2014,8 @@ case "$ACTION" in
   acces)           exiger_root; acces "$@" ;;
   certificat)      exiger_root; avec_journal certificat certificat "$@" ;;
   etat)            exiger_root; etat "$@" ;;
+  menage)          exiger_root; avec_journal menage menage "$@" ;;
+  nuit)            exiger_root; avec_journal nuit nuit ;;
   journaux)        exiger_root; journaux "$@" ;;
   traces)          exiger_root; traces "$@" ;;
   demo)            exiger_root; avec_journal demo demo "$@" ;;

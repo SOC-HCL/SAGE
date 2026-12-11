@@ -80,8 +80,15 @@ charger_config() {
   NONO_DEPOT="${NONO_DEPOT:-nolabs-ai/nono}"                          # dépôt GitHub de nono (propriétaire/nom)
   PORTE_DEPOT="${PORTE_DEPOT:-nginxinc/nginx-unprivileged}"            # dépôt Docker Hub de nginx sans root
   DOCKER_DEPOT="${DOCKER_DEPOT:-https://download.docker.com/linux}"    # dépôt apt officiel de Docker
+  # Disque (absents des sage.conf d'avant le 11/12 → valeurs par défaut)
+  CONSERVATION_JOURS="${CONSERVATION_JOURS:-183}"   # preuves gardées 6 mois (à valider par le SOC ou le DPO des HCL)
+  DISQUE_MINIMUM_MO="${DISQUE_MINIMUM_MO:-2048}"    # en dessous, plus aucun déploiement
+  DONNEES_MAX_MO="${DONNEES_MAX_MO:-2048}"          # données d'un agent (/app/data) : au-delà, arrêté par le contrôle de nuit
   PORTE_IMAGE="${PORTE_IMAGE:-nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03}"
   set +a
+  local v; for v in CONSERVATION_JOURS DISQUE_MINIMUM_MO DONNEES_MAX_MO; do
+    [[ "${!v}" =~ ^[1-9][0-9]*$ ]] || erreur "$CONFIG : $v doit être un nombre entier (vaut '${!v}')" "le corriger dans $CONFIG (valeur du modèle : CONSERVATION_JOURS=\"183\", DISQUE_MINIMUM_MO=\"2048\", DONNEES_MAX_MO=\"2048\")"
+  done
   [[ "$PORTE_PORT" =~ ^[0-9]+$ ]] || erreur "$CONFIG : PORTE_PORT doit être un numéro de port (vaut '$PORTE_PORT')" "dans $CONFIG : PORTE_PORT=\"8443\" (valeur du modèle), puis sudo sage deployer"
   case "${MODE:-}" in test|prod) ;; *) erreur "MODE doit valoir test ou prod dans $CONFIG (trouvé : '${MODE:-}')" "remettre dans $CONFIG la valeur choisie à l'installation : MODE=\"test\" ou MODE=\"prod\"" ;; esac
 }
@@ -917,9 +924,9 @@ avertissements_nono() { [ ! -f "$AUDIT/agent-nono.log" ] || grep -E '^[^ ]+ +(WA
 # integration [--court] [--depuis <date>] : tentatives de l'agent chargé (charger_appli) depuis son démarrage, ou depuis
 # <date> (ex. « 24 hours ago », même s'il ne tourne plus). Renvoie 1 s'il y en a. --court : une ligne (bilan de « tout »).
 integration() {
-  local court=0 depuis="" id debut epoch t total quand="depuis son démarrage" i=0 n g a b
+  local court=0 en_liste=0 par="" depuis="" id debut epoch t total quand="depuis son démarrage" i=0 n g a b
   while [ $# -gt 0 ]; do
-    case "$1" in --court) court=1 ;; --depuis) depuis="${2:-}"; shift ;; esac; shift
+    case "$1" in --court) court=1 ;; --liste) en_liste=1 ;; --depuis) depuis="${2:-}"; shift ;; esac; shift
   done
   if [ -n "$depuis" ]; then
     debut="$(date -u -d "$depuis" +%Y-%m-%dT%H:%M:%S)"; quand="depuis le $(date -d "$depuis" '+%d/%m %H:%M')"
@@ -930,6 +937,7 @@ integration() {
       return 0
     fi
     debut="$(docker inspect -f '{{.State.StartedAt}}' "$id")"
+    quand="depuis son démarrage ($(date -d "$debut" '+%d/%m %H:%M' 2>/dev/null || echo '?'))"
   fi
   epoch="$(date -d "$debut" +%s 2>/dev/null || echo 0)"
   t="$(
@@ -953,18 +961,22 @@ integration() {
   fi
   if [ "$court" -eq 1 ]; then
     echo "  ${C_JAUNE}⚠ $APP_NOM${C_NORMAL} : à adapter — $(grep -c . <<<"$t") tentative(s) bloquée(s) hors de sa fiche : $(head -n 3 <<<"$t" | awk '{ n = $1; $1 = ""; sub(/^ /, ""); split($0, p, "|"); printf "%s%s (×%s)", (NR > 1 ? ", " : ""), p[2], n }')"
-    echo "      → quoi mettre dans la fiche : sudo sage traces $APP_NOM"
+    echo "      → le détail et quoi mettre dans la fiche : sudo sage journaux $APP_NOM"
     return 1
   fi
   avert "$APP_NOM : à adapter — $(grep -c . <<<"$t") tentative(s) hors de sa fiche $quand, toutes bloquées (le bac à sable a tenu)"
   while read -r n g; do
     [ -n "$g" ] || continue
-    i=$((i + 1)); [ "$i" -le 10 ] || continue
+    i=$((i + 1)); [ "$i" -le "${TENTATIVES_MAX:-10}" ] || continue
     IFS='|' read -r g a b <<<"$g"
-    expliquer_tentative "$g" "$a" "$b" "$n" "$i"
+    if [ "$en_liste" -eq 1 ]; then
+      case "$g" in direct|vm|imds) par="bloqué par le pare-feu" ;; *) par="bloqué par nono" ;; esac
+      echo "$(expliquer_tentative "$g" "$a" "$b" "$n" "$i" | head -n 1 || true) → ${C_VERT}$par${C_NORMAL}"
+    else expliquer_tentative "$g" "$a" "$b" "$n" "$i"; fi
   done <<<"$t"
-  [ "$i" -le 10 ] || info "… et $((i - 10)) autre(s) : journal de nono $AUDIT/agent-nono.log"
-  info "un ajout à la fiche passe par la revue SOC, puis : sudo sage ajouter <fiche.yaml>. Jamais d'ouverture à la main."
+  [ "$i" -le "${TENTATIVES_MAX:-10}" ] || info "… et $((i - ${TENTATIVES_MAX:-10})) autre(s) : sudo sage traces $APP_NOM --tout"
+  if [ "$en_liste" -eq 1 ]; then info "le détail et quoi mettre dans la fiche : sudo sage journaux $APP_NOM"
+  else info "un ajout à la fiche passe par la revue SOC, puis : sudo sage ajouter <fiche.yaml>. Jamais d'ouverture à la main."; fi
   return 1
 }
 

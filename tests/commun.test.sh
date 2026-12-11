@@ -44,11 +44,11 @@ cat >"$T/t" <<'J'
 2026-12-10T08:38:49.887966Z  INFO l7 endpoint policy decision mode=reverse target=mistral method=POST path=/v1/chat/completions decision=Allow endpoint_policy_action=allow
 2026-12-10T08:39:00.000000Z  INFO l7 endpoint policy decision mode=reverse target=mistral method=GET path=/v1/models decision=Deny endpoint_policy_action=deny
 2026-12-09T15:41:01.000000Z  INFO proxy request denied mode=connect host=api.mistral.ai port=443 decision=deny reason=timeout denial_category=upstream_connect_failed
-Dec 10 08:40:11 SOCAgent kernel: SAGE-REFUS IN=br-1 OUT=eth0 SRC=172.30.14.10 DST=1.1.1.1 LEN=60 PROTO=TCP SPT=47590 DPT=443 SYN
-Dec 10 08:40:12 SOCAgent kernel: SAGE-REFUS IN=br-1 OUT=eth0 SRC=172.30.14.10 DST=1.1.1.1 LEN=60 PROTO=TCP SPT=47590 DPT=443 SYN
-Dec 10 08:40:13 SOCAgent kernel: SAGE-REFUS IN=br-1 OUT=eth0 SRC=172.30.14.10 DST=1.1.1.1 LEN=60 PROTO=TCP SPT=47590 DPT=443 SYN
-Dec 10 08:00:01 SOCAgent kernel: SAGE-REFUS HOTE IN=br-1 OUT= SRC=172.30.10.10 DST=172.30.10.1 LEN=60 PROTO=TCP SPT=5001 DPT=22
-Dec 10 08:00:02 SOCAgent kernel: SAGE-REFUS IMDS IN=br-1 OUT=eth0 SRC=172.30.10.10 DST=169.254.169.254 LEN=60 PROTO=TCP SPT=5002 DPT=80
+Dec 10 08:40:11 vm-sage kernel: SAGE-REFUS IN=br-1 OUT=eth0 SRC=172.30.14.10 DST=1.1.1.1 LEN=60 PROTO=TCP SPT=47590 DPT=443 SYN
+Dec 10 08:40:12 vm-sage kernel: SAGE-REFUS IN=br-1 OUT=eth0 SRC=172.30.14.10 DST=1.1.1.1 LEN=60 PROTO=TCP SPT=47590 DPT=443 SYN
+Dec 10 08:40:13 vm-sage kernel: SAGE-REFUS IN=br-1 OUT=eth0 SRC=172.30.14.10 DST=1.1.1.1 LEN=60 PROTO=TCP SPT=47590 DPT=443 SYN
+Dec 10 08:00:01 vm-sage kernel: SAGE-REFUS HOTE IN=br-1 OUT= SRC=172.30.10.10 DST=172.30.10.1 LEN=60 PROTO=TCP SPT=5001 DPT=22
+Dec 10 08:00:02 vm-sage kernel: SAGE-REFUS IMDS IN=br-1 OUT=eth0 SRC=172.30.10.10 DST=169.254.169.254 LEN=60 PROTO=TCP SPT=5002 DPT=80
 J
 C="$(classer_tentatives <"$T/t")"
 egal "tentatives : nombre" "$(grep -c . <<<"$C")" 7
