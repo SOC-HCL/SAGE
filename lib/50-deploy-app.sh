@@ -68,14 +68,14 @@ else
   REPERE="$(mktemp)"
   # --force-recreate : le profil nono, les variables, les secrets et les fichiers de configuration sont des fichiers
   # montés. Quand la fiche change, leur contenu change mais pas la définition du conteneur : sans recréation,
-  # Docker garderait l'agent en marche avec ses anciens réglages (vu le 04/12 avec opencode).
+  # Docker garderait l'agent en marche avec ses anciens réglages.
   # Journal de nono (sorties autorisées ou refusées, une ligne chacune) : gardé sous 10 Mo, l'ancien en .1
   NONO_LOG="$AUDIT/agent-nono.log"
   if [ "$(stat -c %s "$NONO_LOG" 2>/dev/null || echo 0)" -gt 10485760 ]; then mv -f "$NONO_LOG" "$NONO_LOG.1"; fi
   { compose up -d --force-recreate cage 2>&1 || true; } | tr -d '\r' | { grep -vE '^[[:space:]]*Container [^ ]+ +(Recreat|Creat|Start|Stopp|Running|Waiting|Healthy)' || true; }
   sleep 5
   ETAT="$(compose ps --format '{{.State}}' cage 2>/dev/null || true)"
-  # Un agent qui plante tout de suite est relancé par Docker : « running » par moments, mais déjà redémarré (vu le 09/12)
+  # Un agent qui plante tout de suite est relancé par Docker : « running » par moments, mais déjà redémarré
   REDEMARRAGES="$(docker inspect -f '{{.RestartCount}}' "$(compose ps -q cage 2>/dev/null | head -n1)" 2>/dev/null || echo 0)"
   if [ "$ETAT" = "running" ] && [ "${REDEMARRAGES:-0}" -eq 0 ]; then
     ok "service $APP_NOM démarré"

@@ -8,13 +8,11 @@ Usage :
                                                  le contenu des fichiers de configuration de l'agent
   fiche.py comparer <fiche en place> <nouvelle>  ce qui change : E|élargissement, R|resserrement, A|autre
 
-Étape 1 (26/11) : une image, une commande, des ressources et UN flux vers le LLM (clé API cachée
-par nono). Étape 2a (27/11) : les « actions » du flux (MÉTHODE /chemin) limitent les appels permis.
-Étape 2b (01/12) : plusieurs flux HTTPS avec clé d'API (le 1er est le flux principal, en général le LLM),
-chacun avec sa clé cachée, son relais <NOM>_BASE_URL et ses actions.
-Point 2 (02/12) : un flux ENTRANT au plus (« entrant: <port> ») : l'agent écoute sur ce port et n'est joint que
-par la porte d'entrée de SAGE (une par VM), avec une clé d'accès, pour les actions déclarées. Agent permanent.
-Vrais agents (04/12, test opencode) : « variables » (réglages non secrets, donnés à l'agent seul par nono),
+Une fiche décrit : une image, une commande, des ressources ; des flux SORTANTS HTTPS avec clé d'API (le 1er est
+le flux principal), chacun avec sa clé cachée par nono, son relais <NOM>_BASE_URL et ses « actions »
+(MÉTHODE /chemin) qui limitent les appels permis ; au plus un flux ENTRANT (« entrant: <port> ») : l'agent écoute
+sur ce port et n'est joint que par la porte d'entrée de SAGE (une par VM), avec une clé d'accès, pour les actions
+déclarées (agent permanent). Pour les vrais agents : « variables » (réglages non secrets, donnés à l'agent seul par nono),
 « secrets » (mots de passe propres à l'agent : nom seul, valeur créée sur la VM, éventuellement ajoutée par la
 porte d'entrée), « fichiers » (configuration posée en lecture seule), « travail » (dossier courant, sous
 /app/data), « comportements » (déclaration du fournisseur, pour la revue SOC). Limites bornées (X06, /tmp).
@@ -69,7 +67,7 @@ VAR_RESERVEES = {"PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "
                  "no_proxy", "all_proxy", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "SSL_CERT_FILE",
                  "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "DOCKER_HOST",
                  "DOCKER_CONFIG", "DOCKER_CERT_PATH", "HOSTNAME"}
-# Réglages connus qui sortent un agent du bac à sable (docs lues le 04/12/2026) → valeur seule permise, ou None
+# Réglages connus qui sortent un agent du bac à sable (d'après la documentation de ces agents) → valeur seule permise, ou None
 VAR_DANGEREUSES = {
     "OPENCLAW_SANDBOX": ("0", "OpenClaw lancerait ses outils dans des conteneurs Docker : SAGE l'isole déjà"),
     "OPENCLAW_DOCKER_SOCKET": (None, "accès au socket Docker"),
@@ -480,7 +478,7 @@ def verifier_entrant(f, ou, vus, i):
     auth = str(f.get("authentification") or "").strip()
     if auth != "cle-api":
         err.append(f"{ou}authentification « {auth} » : seule « cle-api » (clé d'accès à la porte d'entrée) est prise en charge "
-                   "pour l'instant ; la connexion des utilisateurs HCL avec MFA est prévue")
+                   "pour l'instant ; la connexion des utilisateurs avec MFA est prévue")
     if "actions" in f:
         err.extend(verifier_actions(f, ou))
     return err
@@ -535,7 +533,7 @@ def env(data, reseau):
     lecture = [str(c).strip().rstrip("/") for c in data.get("lecture") or []]
     if lecture:
         lignes.append(f'LECTURE="{";".join(lecture)}"')
-    # Vrais agents (04/12) : réglages donnés à l'agent seul (profil nono), secrets, fichiers, dossier de travail
+    # Vrais agents : réglages donnés à l'agent seul (profil nono), secrets, fichiers, dossier de travail
     variables = data.get("variables") or {}
     if variables:
         lignes.append('AGENT_VARIABLES="' + ";".join(f"{k}={texte_valeur(v)}" for k, v in variables.items()) + '"')

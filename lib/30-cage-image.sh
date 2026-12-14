@@ -77,7 +77,7 @@ verifier 'Installation verified'                 "diagnostic officiel de nono : 
 [ "$ECHECS" -eq 0 ] || erreur "$ECHECS contrôle(s) nono non confirmé(s) : nono ne fonctionne pas correctement dans le bac à sable, rien n'est mis en service" "$CORR_SYSTEME"
 
 # Le VRAI mode du bac à sable : nono run avec notre profil (mode supervisé : proxy réseau,
-# broker de clé). C'est ce mode qui avait échoué avec Sysbox le 20/11 : on le teste ici.
+# broker de clé). Le diagnostic officiel (setup --check-only) ne le teste pas ; il échouait sous Sysbox : on le teste ici.
 # Le programme lancé sous nono est nono lui-même (« --version ») : il est forcément dans l'image,
 # donc le test ne dépend de rien d'autre (ni shell, ni Python) dans l'image du fournisseur.
 if nono_dans_la_cage run --profile /etc/nono/profile.json -- /usr/local/bin/nono --version | grep -q 'nono [0-9]'; then

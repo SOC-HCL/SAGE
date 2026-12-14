@@ -13,7 +13,7 @@
 # La porte rejoint le réseau de chaque agent interrogé avec l'adresse .5 ; le pare-feu (étape 40) n'y laisse
 # passer que porte → bac à sable sur le port déclaré. Sans agent interrogé, la porte est arrêtée et retirée.
 #
-# Fichiers : /etc/sage/porte/tls (certificat ; auto-signé si absent : en prod, « sudo sage certificat » avec celui des HCL),
+# Fichiers : /etc/sage/porte/tls (certificat ; auto-signé si absent : en prod, « sudo sage certificat » avec celui de l'établissement),
 #            /etc/sage/porte/cles/<agent> (clé d'accès, générée si absente : « sudo sage acces <agent> »),
 #            /etc/sage/porte/nginx.conf (généré, contient les clés), /var/lib/sage/porte/docker-compose.yml (généré).
 
@@ -57,15 +57,15 @@ install -d -m 755 "$PORTE_GENERE/page"
 if [ "$MODE" = "test" ]; then install -m 644 "$RACINE/page/porte-tester.html" "$PORTE_GENERE/page/tester.html"
 else rm -f "$PORTE_GENERE/page/tester.html"; fi
 
-# --- Certificat (auto-signé si absent ; en prod, déposer cert.pem et cle.pem fournis par les HCL)
+# --- Certificat (auto-signé si absent ; en prod, déposer cert.pem et cle.pem fournis par l'autorité de certification)
 install -d -m 500 -o "$U" -g "$U" "$PORTE_DIR/tls"
 if [ ! -s "$PORTE_DIR/tls/cert.pem" ] || [ ! -s "$PORTE_DIR/tls/cle.pem" ]; then
   openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=$(hostname -f 2>/dev/null || hostname)" \
     -keyout "$PORTE_DIR/tls/cle.pem" -out "$PORTE_DIR/tls/cert.pem" >/dev/null 2>&1 || erreur "création du certificat de la porte impossible (openssl)" "sudo apt-get install -y openssl ; puis relancer"
-  avert "certificat AUTO-SIGNÉ créé ($PORTE_DIR/tls) : en prod, le remplacer par celui des HCL (cert.pem, cle.pem)"
+  avert "certificat AUTO-SIGNÉ créé ($PORTE_DIR/tls) : en prod, le remplacer par celui de l'établissement (sudo sage certificat)"
 fi
 if [ "$MODE" = "prod" ] && [ "$(openssl x509 -in "$PORTE_DIR/tls/cert.pem" -noout -subject)" = "subject=$(openssl x509 -in "$PORTE_DIR/tls/cert.pem" -noout -issuer | sed 's/^issuer=//')" ]; then
-  avert "mode prod avec un certificat AUTO-SIGNÉ : installer celui des HCL (sudo sage certificat <cert> <clé>)"
+  avert "mode prod avec un certificat AUTO-SIGNÉ : installer celui de l'établissement (sudo sage certificat <cert> <clé>)"
 fi
 chown "$U:$U" "$PORTE_DIR/tls" "$PORTE_DIR/tls/cert.pem" "$PORTE_DIR/tls/cle.pem"
 chmod 500 "$PORTE_DIR/tls"; chmod 400 "$PORTE_DIR/tls/cert.pem" "$PORTE_DIR/tls/cle.pem"

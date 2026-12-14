@@ -238,7 +238,7 @@
   .bas{display:flex;gap:8px;margin-top:12px}
   .bas .principal{flex:1}
 
-  /* ================= Refonte du 09/12 : un parcours en étapes, une étape visible à la fois ================= */
+  /* ================= Un parcours en étapes, une étape visible à la fois ================= */
   body{font-size:15px;line-height:1.55;background:#eef2f5}
   /* Bandeau : la marque ramène au point de départ ; les étapes sont des boutons */
   .bandeau-in{max-width:1320px;padding:12px 28px;gap:24px}
@@ -648,7 +648,7 @@
 <script>
 "use strict";
 // ======================================================================= RÈGLES (pures, testables)
-// Reprises de lib/fiche.py et du référentiel validé le 27/11.
+// Reprises de lib/fiche.py et du référentiel des flux.
 const V = { PERMIS: "permis", DEMANDE: "demande", INTERDIT: "interdit", PASENCORE: "pasencore", ERREUR: "erreur" };
 const LIBELLE = { permis: "Permis", demande: "Sur demande", interdit: "Interdit", pasencore: "Pas encore pris en charge", erreur: "À corriger" };
 const TYPES_FLUX = {
@@ -737,7 +737,7 @@ function verifierCommande(cmd) {
 const VAR_RESERVEES = ["PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
   "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS",
   "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "HOSTNAME"];
-// Réglages connus qui sortent l'agent du bac à sable (doc des agents lue le 04/12/2026)
+// Réglages connus qui sortent l'agent du bac à sable (d'après la documentation de ces agents)
 const VAR_DANGEREUSES = {
   OPENCLAW_SANDBOX: "OpenClaw lancerait ses outils dans des conteneurs Docker : SAGE l'isole déjà",
   OPENCLAW_DOCKER_SOCKET: "accès au socket Docker",
@@ -863,14 +863,14 @@ function verifierComportement(c, reponse, aEntrant) {
 // Parties de la fiche que le kit sait déjà appliquer. Quand lib/fiche.py et la génération lisent une nouvelle
 // partie, l'ajouter ici : la page cesse de la signaler comme « à ajouter au kit ».
 const KIT_LIT = new Set(["agent", "version", "image", "commande", "permanent", "ressources", "lecture", "flux",
-  "variables", "secrets", "fichiers", "travail", "comportements"]);   // kit 2026-12-04
+  "variables", "secrets", "fichiers", "travail", "comportements"]);
 
 function hoteDe(dest) {
   const m = /^([a-z][a-z0-9+.-]*):\/\/([^\/:?#]+)(?::([0-9]+))?(\/[^?#]*)?(\?.*)?$/i.exec(String(dest).trim());
   return m ? { schema: m[1].toLowerCase(), hote: m[2].toLowerCase(), port: m[3] ? +m[3] : null, chemin: m[4] || "", requete: m[5] || "" } : null;
 }
 
-// Verdict d'un flux. Les flux HTTPS + clé d'API sont générés par le kit (plusieurs depuis le 01/12) ;
+// Verdict d'un flux. Les flux HTTPS + clé d'API sont générés par le kit (plusieurs par agent) ;
 // le 1er d'entre eux est le flux principal (en général le LLM).
 function verifierFlux(f, nbActions) {
   const dest = String(f.destination || "").trim();
@@ -903,7 +903,7 @@ function verifierEntrant(f, nbActions) {
   const port = String(f.port || "").trim();
   if (!/^[0-9]+$/.test(port) || +port < 1024 || +port > 65535) return v(V.ERREUR, "port d'écoute de l'agent : un nombre entre 1024 et 65535 (ex. 8080)");
   if (f.auth === "aucune") return v(V.INTERDIT, "agent joignable sans contrôle d'accès");
-  if (f.auth !== "cle-api") return v(V.PASENCORE, "connexion des utilisateurs HCL (avec MFA) : prévue, pas encore prise en charge ; choisir « clé d'API »");
+  if (f.auth !== "cle-api") return v(V.PASENCORE, "connexion des utilisateurs (avec MFA) : prévue, pas encore prise en charge ; choisir « clé d'API »");
   if (!/^[a-z][a-z0-9_]{0,30}$/.test(f.nom || "")) return v(V.ERREUR, "nom court : minuscules, chiffres, _ (ex. utilisateurs)");
   if (nbActions === 0) return v(V.DEMANDE, "aucune action déclarée : tous les chemins de l'agent seraient joignables par la porte d'entrée");
   return v(V.DEMANDE, "joignable seulement par la porte d'entrée de SAGE, avec une clé d'accès, pour les actions déclarées");
@@ -1226,7 +1226,7 @@ function commandesDeploiement(a, conn) {
 // Le gabarit CSV : ce qu'on envoie au fournisseur. Séparateur « ; » (Excel en français), une ligne par
 // information. Les lignes qui commencent par « # » ou par « partie » sont des explications : ignorées à l'import.
 const GABARIT_CSV = [
-  "# Fiche d'un agent pour l'Secure Agent Guarded Environment (SAGE) des HCL — à remplir par le fournisseur, dans Excel.",
+  "# Fiche d'un agent pour Secure Agent Guarded Environment (SAGE) — à remplir par le fournisseur, dans Excel.",
   "# Remplir la 3e colonne. Ne pas changer les deux premières. Ne jamais écrire de clé ni de mot de passe : le SOC les dépose lui-même.",
   "# À renvoyer avec l'image de l'agent (fichier .tar : docker save -o agent.tar editeur/agent:1.0, ou avec Podman : podman save --format docker-archive -o agent.tar editeur/agent:1.0) et, par un autre canal, son empreinte (sha256sum agent.tar).",
   "partie;champ;valeur;question",
@@ -1278,7 +1278,7 @@ const GABARIT_CSV = [
   "# Une ligne par appel permis : méthode (GET, POST, PUT, PATCH, DELETE) et chemin commençant par /. * = un segment. Ex. action;utilisateurs;envoyer un message;POST;/api/session/*/prompt",
 ].join("\r\n") + "\r\n";
 
-// Exemples : des fiches YAML vérifiées par les règles de cette page ET par lib/fiche.py du kit (04/12/2026).
+// Exemples : des fiches YAML vérifiées par les règles de cette page ET par lib/fiche.py du kit.
 // « Prouvés » : le même schéma a tenu sur la VM. « D'après la doc » : préparés en lisant la documentation de
 // l'éditeur, jamais lancés — image, commande et adresse du LLM à confirmer au premier essai (réponses du questionnaire).
 // Pour en ajouter un : remplir la page, « Exporter la fiche », coller le YAML ici et l'ajouter à EXEMPLES.
@@ -1301,8 +1301,8 @@ const EXEMPLES = [
     { k: "agent-test", libelle: "Tâche simple qui appelle le LLM (agent-test)" },
     { k: "agent-interroge", libelle: "Service interrogé par la porte d'entrée (agent-interroge)" },
     { k: "agent-deux-api", libelle: "Deux API avec chacune sa clé, Scaleway + Mistral" },
-    { k: "agent-sans-shell", libelle: "Image sans shell qui lit un dossier système (schéma du 01/12)" },
-    { k: "opencode", libelle: "Agent de code interrogé, avec configuration et mot de passe (opencode 2.0.11) — prouvé les 04 et 07/12" }
+    { k: "agent-sans-shell", libelle: "Image sans shell qui lit un dossier système" },
+    { k: "opencode", libelle: "Agent de code interrogé, avec configuration et mot de passe (opencode 2.0.11), prouvé sur une VM de test" }
   ] },
   { groupe: "D'après la doc de l'éditeur — à prouver sur la VM", liste: [
     { k: "openclaw", libelle: "OpenClaw — passerelle interrogée, jeton Bearer" },
@@ -1662,7 +1662,7 @@ function depuisDockerRun(texte) {
 }
 
 // ======================================================================= QUESTIONS AU FOURNISSEUR, EN CLAIR
-// Ce qu'il a fallu chercher dans la documentation d'opencode le 04/12 : à demander au fournisseur, en clair.
+// Ce qu'il a fallu chercher dans la documentation d'opencode : à demander au fournisseur, en clair.
 // Les réponses ne règlent rien : elles servent au SOC pour compléter la fiche et la relire.
 const QUESTIONS = [
   { k: "destinations", q: "Quelles adresses Internet votre agent appelle-t-il ?",
@@ -1685,7 +1685,7 @@ const QUESTIONS = [
 
 
 // ======================================================================= ÉQUIVALENT TECHNIQUE
-// Traduit la fiche en ce que SAGE met en place sur la VM (kit 2026-12-04) : image, conteneur, profil nono,
+// Traduit la fiche en ce que SAGE met en place sur la VM : image, conteneur, profil nono,
 // pare-feu, porte d'entrée. Schéma de lecture pour comprendre la fiche : le kit fait foi.
 function equivalentTechnique(etat) {
   const a = etat.agent || {}, nom = a.agent || "<agent>", L = [];

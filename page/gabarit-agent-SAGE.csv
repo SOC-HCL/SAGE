@@ -1,4 +1,4 @@
-﻿# Fiche d'un agent pour l'Secure Agent Guarded Environment (SAGE) des HCL — à remplir par le fournisseur, dans Excel.
+﻿# Fiche d'un agent pour Secure Agent Guarded Environment (SAGE) — à remplir par le fournisseur, dans Excel.
 # Remplir la 3e colonne. Ne pas changer les deux premières. Ne jamais écrire de clé ni de mot de passe : le SOC les dépose lui-même.
 # À renvoyer avec l'image de l'agent (fichier .tar : docker save -o agent.tar editeur/agent:1.0, ou avec Podman : podman save --format docker-archive -o agent.tar editeur/agent:1.0) et, par un autre canal, son empreinte (sha256sum agent.tar).
 partie;champ;valeur;question

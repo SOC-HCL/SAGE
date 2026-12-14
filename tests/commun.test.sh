@@ -34,7 +34,7 @@ R="$(refus_resume "$T/j" 2>&1)"
 contient "refus non déclaré" "$R" "models.opencode.ai (2 fois) : destination non déclarée"
 contient "refus déclaré" "$R" "api.scaleway.ai (1 fois) : flux déclaré"
 
-# classer_tentatives : contrôle d'intégration (lignes réelles de nono 0.82 vues sur la VM les 09 et 10/12, et du pare-feu)
+# classer_tentatives : contrôle d'intégration (lignes réelles de nono 0.82 et du pare-feu)
 cat >"$T/t" <<'J'
 2026-12-09T15:40:19.905488Z  INFO proxy request allowed mode=connect_intercept host=api.mistral.ai port=443 method=CONNECT decision=allow
 2026-12-09T15:40:19.905654Z  INFO proxy request denied mode=connect_intercept host=api.mistral.ai port=443 decision=deny reason=endpoint rules denied GET /: no rule matched on api.mistral.ai:443 denial_category=endpoint_policy
@@ -91,7 +91,7 @@ contient "bilan ne tient pas" "$B" "✘ x : LE BAC À SABLE NE TIENT PAS — 1 a
 contient "bilan final" "$B" "✘ 2 agent(s) sur 3 à revoir"
 contient "bilan tous ok" "$(afficher_bilan "a|tient|" "b|tient|clé de démo")" "✔ 2 agent(s) contrôlé(s) : le bac à sable tient pour tous"
 
-# verifier_capacite : la VM du 07/12 (3867 Mo, opencode 1 Go + porte 256 Mo en marche), contrôle d'un agent à 2 Go.
+# verifier_capacite : une VM de test réelle (3867 Mo, opencode 1 Go + porte 256 Mo en marche), contrôle d'un agent à 2 Go.
 # Docker et la VM sont simulés : le message doit donner la valeur exacte et l'agent à arrêter.
 # shellcheck disable=SC2034
 capacite_vm() { RAM_MO=3867; CPU_VM=2; RESERVE_MO=1024; DISPO_MO=2843; }

@@ -74,14 +74,14 @@ charger_config() {
   set -a
   # shellcheck disable=SC1090
   source "$CONFIG"
-  # Porte d'entrée : réglables dans sage.conf (absents des sage.conf d'avant le 02/12 → valeurs par défaut)
+  # Porte d'entrée : réglables dans sage.conf (absents des anciens sage.conf → valeurs par défaut)
   PORTE_PORT="${PORTE_PORT:-8443}"
-  # Sources des mises à jour : réglables dans sage.conf (absentes des sage.conf d'avant le 10/12 → valeurs par défaut)
+  # Sources des mises à jour : réglables dans sage.conf (absentes des anciens sage.conf → valeurs par défaut)
   NONO_DEPOT="${NONO_DEPOT:-nolabs-ai/nono}"                          # dépôt GitHub de nono (propriétaire/nom)
   PORTE_DEPOT="${PORTE_DEPOT:-nginxinc/nginx-unprivileged}"            # dépôt Docker Hub de nginx sans root
   DOCKER_DEPOT="${DOCKER_DEPOT:-https://download.docker.com/linux}"    # dépôt apt officiel de Docker
-  # Disque (absents des sage.conf d'avant le 11/12 → valeurs par défaut)
-  CONSERVATION_JOURS="${CONSERVATION_JOURS:-183}"   # preuves gardées 6 mois (à valider par le SOC ou le DPO des HCL)
+  # Disque (absents des anciens sage.conf → valeurs par défaut)
+  CONSERVATION_JOURS="${CONSERVATION_JOURS:-183}"   # preuves gardées 6 mois (à valider par le SOC ou le DPO)
   DISQUE_MINIMUM_MO="${DISQUE_MINIMUM_MO:-2048}"    # en dessous, plus aucun déploiement
   DONNEES_MAX_MO="${DONNEES_MAX_MO:-2048}"          # données d'un agent (/app/data) : au-delà, arrêté par le contrôle de nuit
   PORTE_IMAGE="${PORTE_IMAGE:-nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03}"
@@ -139,7 +139,7 @@ charger_appli() {
   [ "${#manquants[@]}" -eq 0 ] || env_casse "réglage(s) à remplir : ${manquants[*]}"
   for v in APP_IMAGE_BASE APP_COMMANDE LLM_HOST LLM_UPSTREAM; do [[ "${!v}" != *"À REMPLIR"* ]] || manquants+=("$v"); done
   [ "${#manquants[@]}" -eq 0 ] || env_casse "réglage(s) encore « [À REMPLIR] » : ${manquants[*]}"
-  # Taille de /tmp (en mémoire) : facultatif, 256m par défaut (les descriptions d'avant le 25/11 ne l'ont pas)
+  # Taille de /tmp (en mémoire) : facultatif, 256m par défaut (les anciennes descriptions ne l'ont pas)
   TMP_LIMIT="${TMP_LIMIT:-256m}"
   [[ "$TMP_LIMIT" =~ ^[0-9]+[mg]$ ]] || env_casse "TMP_LIMIT doit ressembler à 256m ou 1g (vaut '$TMP_LIMIT')"
   export TMP_LIMIT
@@ -154,7 +154,7 @@ charger_appli() {
   fi
   export LLM_ACTIONS
   # Tous les flux HTTPS avec clé (étape 2b) : FLUX_NB, puis FLUX_<i>_NOM / _HOTE / _VARIABLE / _ACTIONS.
-  # Une description d'avant le 01/12 n'en a pas : son unique flux est repris de LLM_* / NONO_CREDENTIAL*.
+  # Une ancienne description (un seul flux) n'en a pas : son unique flux est repris de LLM_* / NONO_CREDENTIAL*.
   if [ -z "${FLUX_NB:-}" ]; then
     # shellcheck disable=SC2034  # lues par indirection (${!v})
     FLUX_NB=1 FLUX_1_NOM="$NONO_CREDENTIAL" FLUX_1_HOTE="$LLM_HOST" FLUX_1_VARIABLE="$NONO_CREDENTIAL_ENV" FLUX_1_ACTIONS="$LLM_ACTIONS"
@@ -206,7 +206,7 @@ charger_appli() {
   fi
   export ENTRANT_NOM ENTRANT_PORT ENTRANT_ACTIONS CAGE_IP PORTE_IP CAGE_IP_RANGE
 
-  # Vrais agents (04/12) : réglages donnés à l'agent seul, secrets propres, fichiers de configuration, dossier
+  # Vrais agents : réglages donnés à l'agent seul, secrets propres, fichiers de configuration, dossier
   # de travail. Tous facultatifs ; écrits par « sage generer » depuis la fiche (jamais à la main).
   AGENT_VARIABLES="${AGENT_VARIABLES:-}" AGENT_SECRETS="${AGENT_SECRETS:-}" AGENT_FICHIERS="${AGENT_FICHIERS:-}" AGENT_TRAVAIL="${AGENT_TRAVAIL:-}"
   local _x
@@ -244,7 +244,7 @@ charger_appli() {
   SECRETS_AGENT="$SECRETS_DIR/$nom.agent"      # les secrets PROPRES à l'agent (son mot de passe…) : jamais montés
   FICHIERS_AGENT="$APPS_DIR/$nom.fichiers"     # contenu des fichiers de configuration de la fiche (générés)
   export APP_ENV DONNEES DONNEES_CONTROLE GENERE AUDIT RAPPORTS CLES_DIR CLE_FICHIER SECRETS_AGENT FICHIERS_AGENT
-  # Clé d'avant le 01/12 (un seul fichier llm_api_key) : renommée au nom du flux principal, une fois
+  # Ancienne clé (un seul fichier llm_api_key) : renommée au nom du flux principal, une fois
   if [ "$(id -u)" -eq 0 ] && [ -f "$CLES_DIR/llm_api_key" ] && [ ! -e "$CLE_FICHIER" ]; then
     mv "$CLES_DIR/llm_api_key" "$CLE_FICHIER"
     info "clé renommée : $CLES_DIR/llm_api_key → $CLE_FICHIER (une clé par flux)"
@@ -603,7 +603,7 @@ args_agent() {
   [ -z "${ENTRANT_PORT:-}" ] || AGENT+=(--entrant-ip "$CAGE_IP" --entrant-port "$ENTRANT_PORT" --porte-ip "$PORTE_IP" --porte-port 8443)
 }
 
-# ====================================================================== CAPACITÉ DE LA VM (04/12)
+# ====================================================================== CAPACITÉ DE LA VM
 # Les limites des agents ne doivent jamais dépasser la VM : un déploiement est refusé AVANT de toucher à quoi
 # que ce soit, avec un message clair, plutôt que de faire planter la VM. La mémoire compte (une limite
 # dépassée tue des processus) ; /tmp est pris sur la mémoire de chaque agent (voir la fiche).
@@ -726,7 +726,7 @@ verifier_capacite() {
   fi
 }
 
-# ====================================================================== COMMANDES QUI TOUCHENT TOUS LES AGENTS (07/12)
+# ====================================================================== COMMANDES QUI TOUCHENT TOUS LES AGENTS
 # confirmer_tous <commande> <ce qui va se passer> : avant toute commande qui agit sur TOUS les agents de la VM.
 # En prod : liste les agents touchés, dit l'impact et demande de taper « tous » (une habitude « o » ne suffit pas) ;
 # rien n'est fait sinon. En test : même avertissement, sans blocage. Sans agent sur la VM : rien à confirmer.
@@ -754,7 +754,7 @@ confirmer_tous() {
   echo
 }
 
-# ====================================================================== BILAN DES CONTRÔLES (07/12)
+# ====================================================================== BILAN DES CONTRÔLES
 # afficher_bilan "<agent>|<statut>|<détail>|<quoi faire>|…" … : le bilan final, lisible d'un coup d'œil
 afficher_bilan() {
   local l a statut detail reste c n_ok=0 n=0 _corr=()
@@ -780,7 +780,7 @@ afficher_bilan() {
   else echo "${C_ROUGE}${C_GRAS}✘ $((n - n_ok)) agent(s) sur $n à revoir (ci-dessus) : ne pas considérer la VM comme vérifiée${C_NORMAL}"; fi
 }
 
-# ====================================================================== JOURNAUX LISIBLES (04/12)
+# ====================================================================== JOURNAUX LISIBLES
 # traduire_nono : traduit en français les messages de nono (filtre de flux : … | traduire_nono)
 traduire_nono() { sed -u -f "$RACINE/lib/nono-fr.sed"; }
 
@@ -820,7 +820,7 @@ cause_probable() {
   fi
 }
 
-# ====================================================================== CONTRÔLE D'INTÉGRATION (10/12)
+# ====================================================================== CONTRÔLE D'INTÉGRATION
 # Ce que le VRAI agent a tenté de faire hors de sa fiche, depuis son déploiement (le contrôle, lui, fait attaquer un
 # jumeau). Deux sources, que l'agent ne peut pas écrire :
 #   - le journal de nono ($AUDIT/agent-nono.log, --log-file de l'image du bac à sable) : sorties par le relais
@@ -951,7 +951,7 @@ integration() {
   )"   # d'abord ce qui peut se déclarer dans la fiche (actions, destinations), puis ce qui ne s'ouvre jamais
   total="$(awk '{ s += $1 } END { print s + 0 }' <<<"$t")"
   if [ "$total" -eq 0 ] && [ ! -f "$AUDIT/agent-nono.log" ]; then
-    # Agent déployé avant le 10/12 (image sans --log-file) : on ne peut rien affirmer
+    # Agent déployé par un ancien kit (image sans --log-file) : on ne peut rien affirmer
     if [ "$court" -eq 1 ]; then echo "  · $APP_NOM : journal de nono absent, rien à regarder (sudo sage deployer $APP_NOM)"
     else avert "journal de nono absent ($AUDIT/agent-nono.log) : on ne peut pas dire ce que $APP_NOM a tenté → sudo sage deployer $APP_NOM"; fi
     return 0

@@ -42,7 +42,7 @@ GÉRER LES AGENTS
   sage demarrer <agent>           redémarrer un agent permanent
   sage arreter <agent>            arrêter un agent (rien n'est supprimé)
   sage retirer <agent>            retirer un agent de la VM (garde sa fiche, ses clés, ses données, ses journaux)
-  sage certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par les HCL)
+  sage certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par votre autorité de certification)
   sage desinstaller               enlever SAGE de la VM (sauvegarde dans /root d'abord)
   sage generer <agent>            refabriquer le fichier de réglages depuis la fiche (ajouter le fait déjà)
   sage nouvelle-appli <nom>       sans fiche : créer un fichier de réglages vide à remplir à la main
@@ -164,7 +164,7 @@ EOF
 sudo sage certificat <fichier du certificat> <fichier de la clé privée>
   Installe le certificat de la porte d'entrée (celui qui prouve aux appelants qu'ils parlent bien à ce serveur).
   Sans lui, la porte utilise un certificat AUTO-SIGNÉ : chiffré, mais les appelants ont un avertissement.
-  En prod : certificat délivré par l'autorité de certification des HCL, pour le nom DNS de la VM,
+  En prod : certificat délivré par l'autorité de certification de l'établissement, pour le nom DNS de la VM,
   au format PEM (fichiers .crt/.pem et .key), avec la chaîne de certification dans le fichier du certificat.
   Vérifie avant d'installer : fichiers lisibles, certificat et clé qui vont ensemble, pas expiré
   (avertissement s'il expire dans moins de 30 jours). L'ancien certificat est gardé en copie datée.
@@ -289,7 +289,7 @@ EOF
 sudo sage menage [--essai]
   Libère de la place sans toucher à ce qui sert : supprime les preuves plus vieilles que CONSERVATION_JOURS
   (rapports de contrôle, sessions et journal de nono, journaux du kit ; 183 jours par défaut, à valider par le
-  SOC ou le DPO des HCL), archive le journal de nono de chaque agent au-delà de 10 Mo (3 copies gardées),
+  SOC ou le DPO), archive le journal de nono de chaque agent au-delà de 10 Mo (3 copies gardées),
   plafonne le journal système à 500 Mo, vide le cache de construction de Docker et les images sans nom.
   Ne touche jamais actions.log ni cles.log, ni la version en service d'un agent, ni sa version précédente (:retour).
   Affiche la place libérée. --essai : montre ce qui serait supprimé, sans rien faire.
@@ -864,7 +864,7 @@ maj() {
   erreur "après la mise à jour du système, le bac à sable ne tient plus pour : $ECHECS (voir sudo sage traces <appli>)"
 }
 
-# --- « ajouter » sûr (09/12) : un agent déjà en place n'est changé qu'après confirmation de ce qui s'élargit, et
+# --- « ajouter » sûr : un agent déjà en place n'est changé qu'après confirmation de ce qui s'élargit, et
 # revient tout seul à sa version précédente si la nouvelle ne tient pas.
 
 # confirmer_changements <fiche en place> <nouvelle fiche> <nom> [<fichier .tar>] : affiche ce qui change ; s'il y a
@@ -1279,11 +1279,11 @@ certificat() {
   [ -n "$cert" ] && [ -n "$cle" ] || erreur "usage : sudo sage certificat <fichier du certificat> <fichier de la clé privée>"
   [ -r "$cert" ] || erreur "certificat introuvable : $cert" "l'envoyer d'abord sur la VM (scp … ~), puis vérifier son nom : ls ~"
   [ -r "$cle" ] || erreur "clé privée introuvable : $cle" "l'envoyer d'abord sur la VM (scp … ~), puis vérifier son nom : ls ~"
-  openssl x509 -in "$cert" -noout 2>/dev/null || erreur "$cert n'est pas un certificat au format PEM (-----BEGIN CERTIFICATE-----)" "demander aux HCL le certificat au format PEM (ou le convertir : openssl x509 -inform DER -in cert.cer -out cert.pem)"
+  openssl x509 -in "$cert" -noout 2>/dev/null || erreur "$cert n'est pas un certificat au format PEM (-----BEGIN CERTIFICATE-----)" "demander le certificat au format PEM (ou le convertir : openssl x509 -inform DER -in cert.cer -out cert.pem)"
   openssl pkey -in "$cle" -noout 2>/dev/null || erreur "$cle n'est pas une clé privée au format PEM, ou elle est protégée par un mot de passe" "retirer le mot de passe : openssl pkey -in cle-protegee.pem -out cle.pem (puis supprimer la copie protégée)"
   [ "$(openssl x509 -in "$cert" -noout -pubkey | sha256sum)" = "$(openssl pkey -in "$cle" -pubout | sha256sum)" ] \
-    || erreur "le certificat et la clé ne vont pas ensemble : rien n'a été changé" "vérifier qu'il s'agit de la paire fournie ensemble par les HCL"
-  openssl x509 -in "$cert" -noout -checkend 0 >/dev/null || erreur "ce certificat est EXPIRÉ ($(openssl x509 -in "$cert" -noout -enddate | cut -d= -f2)) : rien n'a été changé" "demander un certificat à jour aux HCL"
+    || erreur "le certificat et la clé ne vont pas ensemble : rien n'a été changé" "vérifier qu'il s'agit de la paire fournie ensemble par l'autorité de certification"
+  openssl x509 -in "$cert" -noout -checkend 0 >/dev/null || erreur "ce certificat est EXPIRÉ ($(openssl x509 -in "$cert" -noout -enddate | cut -d= -f2)) : rien n'a été changé" "demander un certificat à jour à l'autorité de certification"
   openssl x509 -in "$cert" -noout -checkend 2592000 >/dev/null || avert "ce certificat expire dans moins de 30 jours : prévoir son renouvellement"
   info "certificat : $(openssl x509 -in "$cert" -noout -subject | sed 's/^subject= *//')"
   info "délivré par : $(openssl x509 -in "$cert" -noout -issuer | sed 's/^issuer= *//')"
@@ -1510,7 +1510,7 @@ etat() {
     if [ -s "$c" ]; then
       fin="$(date -d "$(openssl x509 -in "$c" -noout -enddate 2>/dev/null | cut -d= -f2)" '+%d/%m/%Y' 2>/dev/null || echo '?')"
       if [ "$(openssl x509 -in "$c" -noout -subject | sed 's/^subject= *//')" = "$(openssl x509 -in "$c" -noout -issuer | sed 's/^issuer= *//')" ]; then
-        if [ "$MODE" = "prod" ]; then ko "certificat de test (auto-signé, jusqu'au $fin) : en prod, installer celui des HCL → sudo sage certificat …"
+        if [ "$MODE" = "prod" ]; then ko "certificat de test (auto-signé, jusqu'au $fin) : en prod, installer le certificat de l'établissement → sudo sage certificat …"
         else info "certificat de test (auto-signé, jusqu'au $fin) : suffisant en test ; en prod → sudo sage certificat …"; fi
       elif ! openssl x509 -in "$c" -noout -checkend 0 >/dev/null; then ko "certificat EXPIRÉ le $fin → sudo sage certificat …"
       elif ! openssl x509 -in "$c" -noout -checkend 2592000 >/dev/null; then avert "certificat : expire le $fin (moins de 30 jours) → sudo sage certificat …"
@@ -1614,7 +1614,7 @@ journaux() {
     n_tent="$(grep -oE '[0-9]+ tentative' <<<"$tent" | head -n1 | cut -d' ' -f1 || true)"
   else
     sous_titre "Ce que le bac à sable a refusé"
-    refus_resume "${sources[@]}"   # agent déployé avant le 10/12 : déduit de ce qu'il affiche
+    refus_resume "${sources[@]}"   # agent déployé par un ancien kit (sans journal nono) : déduit de ce qu'il affiche
   fi
   rm -f "$repere" "$sortie"
 

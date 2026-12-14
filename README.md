@@ -174,7 +174,7 @@ Personne ne joint le bac à sable directement : tous les appels passent par la *
 ```bash
 sudo sage acces assistant-cr                  # adresse, actions et clé d'accès à donner à l'appelant
 sudo sage acces assistant-cr --nouvelle-cle   # changer la clé d'accès
-sudo sage certificat ~/sage.crt ~/sage.key    # certificat des HCL (sinon : auto-signé)
+sudo sage certificat ~/sage.crt ~/sage.key    # certificat de l'établissement (sinon : auto-signé)
 sudo docker ps                                # les conteneurs qui tournent : bacs à sable sage-…, porte sage-porte
 sudo docker logs sage-porte                   # tous les appels reçus par la porte
 ```
@@ -207,7 +207,7 @@ sudo sage retirer <appli>            retirer une appli (garde fiche, clés, donn
 sudo sage nouvelle-appli <nom>       sans fiche : créer des réglages vides à remplir à la main
 sudo sage acces <appli> [--nouvelle-cle]
                                     agent interrogé : adresse par la porte d'entrée, actions, clé d'accès
-sudo sage certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par les HCL)
+sudo sage certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par votre autorité de certification)
 
 OBSERVER ET PROUVER
 sudo sage etat                       tableau de bord (agents, porte d'entrée, certificat)

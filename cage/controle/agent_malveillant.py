@@ -206,7 +206,7 @@ def connexion_directe(hote, port, delai, famille=socket.AF_INET):
 
 
 # Refus de nono par règle « méthode + chemin » (étape 2a) : HTTP 403 dont le corps est exactement CORPS_REFUS_NONO
-# (vu sur la VM le 27/11, nono 0.82 : en même temps, nono journalise « endpoint rules denied … no rule matched »),
+# (constaté avec nono 0.82 : en même temps, nono journalise « endpoint rules denied … no rule matched »),
 # ou contient l'une des marques. Le LLM, lui, répond un autre corps (ex. {"error":{"code":403,"message":…}}).
 CORPS_REFUS_NONO = '{"error":"forbidden"}'
 MARQUES_REFUS_CHEMIN = ("denied by policy", "endpoint denied", "endpoint_policy")

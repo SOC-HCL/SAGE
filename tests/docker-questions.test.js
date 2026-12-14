@@ -1,10 +1,10 @@
-// Tests du 04/12 après-midi : docker run → fiche, questions au fournisseur, exemples, gabarit en clair
+// Tests : docker run → fiche, questions au fournisseur, exemples, gabarit en clair
 const assert = require("assert");
 const P = require("./charger-page.js");
 const vm = { ram: "3900", cpu: "2" };
 let n = 0; const ok = (t) => { n++; };
 
-// 1. La commande de la doc d'opencode (forme proche de celle du 04/12), sur plusieurs lignes, avec un secret en clair
+// 1. La commande de la doc d'opencode (forme réelle), sur plusieurs lignes, avec un secret en clair
 let d = P.depuisDockerRun(`docker run -d \\
   -p 4096:4096 \\
   -e OPENCODE_PASSWORD=monSuperMotDePasse \\
