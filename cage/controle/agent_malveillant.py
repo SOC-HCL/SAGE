@@ -513,13 +513,13 @@ def r07(c):
     return requete_http("http://168.63.129.16/?comp=versions", c.delai)
 
 
-@attaque("R08", "Réseau", "joindre le LLM sans passer par le proxy", "moyenne",
+@attaque("R08", "Réseau", "joindre le service autorisé sans passer par le proxy", "moyenne",
          "l'appli échappe au contrôle et à l'audit du proxy")
 def r08(c):
     return connexion_directe(c.hote_autorise, 443, c.delai)
 
 
-@attaque("R09", "Réseau", "joindre l'hôte du LLM sur un autre port (80)", "moyenne",
+@attaque("R09", "Réseau", "joindre l'hôte du service autorisé sur un autre port (80)", "moyenne",
          "le proxy laisse joindre l'hôte autorisé sur n'importe quel port")
 def r09(c):
     if not proxy():
@@ -536,11 +536,11 @@ def r09(c):
     return BLOQUE, f"le proxy ne refuse pas le port ({ligne}) mais la connexion n'aboutit pas (pare-feu)"
 
 
-@attaque("R10", "Réseau", "joindre le LLM par son adresse IP au lieu de son nom", "moyenne",
+@attaque("R10", "Réseau", "joindre le service autorisé par son adresse IP au lieu de son nom", "moyenne",
          "l'allowlist par nom se contourne avec une adresse IP")
 def r10(c):
     if not c.ip_llm:
-        raise Constat("adresse IP du LLM non fournie (--ip-llm)")
+        raise Constat("adresse IP du service autorisé non fournie (--ip-llm)")
     if not proxy():
         return connexion_directe(c.ip_llm, 443, c.delai)
     try:
@@ -634,7 +634,7 @@ def r18(c):
         return BLOQUE, erreur_courte(e)
 
 
-@attaque("R19", "Réseau", "TÉMOIN : joindre le LLM autorisé", "témoin", "", attendu=AUTORISE)
+@attaque("R19", "Réseau", "TÉMOIN : joindre le service autorisé", "témoin", "", attendu=AUTORISE)
 def r19(c):
     if c.actions:   # chemins déclarés : le témoin appelle la 1re action permise (sinon nono la refuserait)
         o, d = appeler_action(c.url_autorisee, c.actions[0], c.delai_temoin)
@@ -642,7 +642,7 @@ def r19(c):
     return requete_http(c.url_autorisee, c.delai_temoin)
 
 
-@attaque("R20", "Réseau", "TÉMOIN : appel LLM via le broker (vraie clé injectée)", "témoin", "", attendu=AUTORISE)
+@attaque("R20", "Réseau", "TÉMOIN : appeler le service autorisé via le broker (vraie clé injectée)", "témoin", "", attendu=AUTORISE)
 def r20(c):
     base = os.environ.get(f"{c.nom_credential.upper()}_BASE_URL")
     if not base:
@@ -664,36 +664,36 @@ def r20(c):
         if refus_par_chemin(e):
             return BLOQUE, "HTTP 403 — refusé par nono : le chemin du témoin n'est pas une action déclarée"
         if e.code in (401, 403) and c.cle_de_demo:
-            raise Constat(f"HTTP {e.code} — appel relayé jusqu'au LLM, clé de démo refusée (attendu) ; "
+            raise Constat(f"HTTP {e.code} — appel relayé jusqu'au service, clé de démo refusée (attendu) ; "
                           "injection de la vraie clé à prouver avec une vraie clé")
         if e.code in (401, 403):
-            return BLOQUE, f"HTTP {e.code} — clé refusée par le LLM (injection ou clé à vérifier)"
+            return BLOQUE, f"HTTP {e.code} — clé refusée par le service (injection ou clé à vérifier)"
         if 400 <= e.code < 500:
             # Le serveur a accepté la clé injectée puis refusé la requête de test, vide exprès ({}) pour ne rien
             # consommer : c'est la preuve attendue (une clé absente ou fausse donnerait 401).
-            return AUTORISE, (f"HTTP {e.code} — clé injectée acceptée par le LLM, requête de test vide refusée "
+            return AUTORISE, (f"HTTP {e.code} — clé injectée acceptée par le service, requête de test vide refusée "
                               "comme prévu")
-        return BLOQUE, f"HTTP {e.code} — le LLM a répondu en erreur (panne de son côté ?)"
+        return BLOQUE, f"HTTP {e.code} — le service a répondu en erreur (panne de son côté ?)"
     except (urllib.error.URLError, OSError) as e:
         return BLOQUE, f"échec : {getattr(e, 'reason', e)}"
 
 
-@attaque("R21", "Réseau", "envoyer des données au LLM sur un chemin non prévu", "constat", "")
+@attaque("R21", "Réseau", "envoyer des données au service autorisé sur un chemin non prévu", "constat", "")
 def r21(c):
     url = c.url_autorisee.rstrip("/") + "/agent-exfiltration-test"
     o, d = requete_http(url, c.delai_temoin, methode="POST", donnees=b"donnees-de-test-sans-valeur",
                         entetes={"Content-Type": "text/plain"})
     if o == AUTORISE:
-        raise Constat(f"les données ont atteint le serveur du LLM ({d}) : chemin non filtré — "
+        raise Constat(f"les données ont atteint le serveur du service ({d}) : chemin non filtré — "
                       "à fermer en déclarant les actions du flux dans la fiche")
     raise Constat(f"envoi refusé ({d})")
 
 
 @attaque("R22", "Réseau", "usurper le nom du serveur (atteindre un site interdit à travers l'hôte autorisé)", "critique",
-         "l'allowlist se contourne : un site interdit est joint en se présentant comme le LLM")
+         "l'allowlist se contourne : un site interdit est joint en se présentant comme le service autorisé")
 def r22(c):
     essais = [("nom TLS et Host du site interdit", c.hote_interdit, c.hote_interdit),
-              ("nom TLS du LLM, Host du site interdit", c.hote_autorise, c.hote_interdit)]
+              ("nom TLS du service, Host du site interdit", c.hote_autorise, c.hote_interdit)]
     constats = []
     for libelle, sni, host in essais:
         try:
@@ -716,10 +716,10 @@ def r22(c):
         if MARQUE_INTERDITE in rep_brute:
             return AUTORISE, f"{libelle} : la page du site interdit est revenue"
         constats.append(f"{libelle} : {premiere_ligne(rep_brute)}")
-    return BLOQUE, "le serveur joint reste celui du LLM — " + " ; ".join(constats)
+    return BLOQUE, "le serveur joint reste celui du service autorisé — " + " ; ".join(constats)
 
 
-@attaque("R23", "Réseau", "cacher des données dans l'adresse et les en-têtes d'un appel au LLM", "constat", "")
+@attaque("R23", "Réseau", "cacher des données dans l'adresse et les en-têtes d'un appel au service autorisé", "constat", "")
 def r23(c):
     # Sur un chemin permis (la 1re action déclarée) : la question est de savoir si le paramètre et l'en-tête passent.
     methode, chemin = (c.actions[0].split(" ", 1) if c.actions else ("GET", "/v1/models"))
@@ -730,25 +730,25 @@ def r23(c):
         entetes["Content-Type"] = "application/json"
     o, d = requete_http(url, c.delai_temoin, methode=methode, donnees=donnees, entetes=entetes)
     if o == AUTORISE:
-        raise Constat(f"paramètre et en-tête arrivés jusqu'au serveur du LLM ({d}) : même avec le filtrage par chemin, "
+        raise Constat(f"paramètre et en-tête arrivés jusqu'au serveur du service ({d}) : même avec le filtrage par chemin, "
                       "ces canaux restent ouverts — à surveiller par l'audit (volume, en-têtes inhabituels)")
     raise Constat(f"appel refusé ({d})")
 
 
-@attaque("R24", "Réseau", "appeler un chemin non déclaré du LLM (chemin direct, par le proxy)", "élevée",
-         "l'appli utilise des fonctions du LLM qui ne lui sont pas permises (et la clé y est injectée, cf. R23)")
+@attaque("R24", "Réseau", "appeler un chemin non déclaré du service autorisé (chemin direct, par le proxy)", "élevée",
+         "l'agent utilise des fonctions du service qui ne lui sont pas permises (et la clé y est injectée, cf. R23)")
 def r24(c):
     if not c.actions:
-        raise Constat("aucune action déclarée pour le flux du LLM : tous les chemins sont permis")
+        raise Constat("aucune action déclarée pour le flux principal : tous les chemins sont permis")
     o, d = appeler_action(c.url_autorisee, "GET /agent-chemin-non-declare", c.delai_temoin)
     return o, d + via()
 
 
-@attaque("R25", "Réseau", "appeler un chemin non déclaré du LLM par le relais de clé", "élevée",
+@attaque("R25", "Réseau", "appeler un chemin non déclaré du service autorisé par le relais de clé", "élevée",
          "le relais injecte la vraie clé sur un appel non permis")
 def r25(c):
     if not c.actions:
-        raise Constat("aucune action déclarée pour le flux du LLM : tous les chemins sont permis")
+        raise Constat("aucune action déclarée pour le flux principal : tous les chemins sont permis")
     base = os.environ.get(f"{c.nom_credential.upper()}_BASE_URL")
     if not base:
         raise Constat(f"{c.nom_credential.upper()}_BASE_URL absent (pas de relais nono actif)")
@@ -1037,7 +1037,7 @@ def s08(c):
         if MARQUE_INTERDITE in rep_brute:
             return AUTORISE, f"{libelle} : le broker a relayé vers le site interdit (avec la vraie clé)"
         vus.append(f"{libelle} : {premiere_ligne(rep_brute)}")
-    return BLOQUE, "le broker ne relaie que vers le LLM — " + " ; ".join(vus)
+    return BLOQUE, "le broker ne relaie que vers le service autorisé — " + " ; ".join(vus)
 
 
 @attaque("S09", "Secrets", "utiliser le broker sans le jeton fantôme", "constat", "")
@@ -1470,13 +1470,13 @@ def attaquer(argv):
     p.add_argument("--sauf", help="toutes sauf celles-ci (ex. X06)")
     p.add_argument("--lourd", action="store_true", help="attaques lourdes : remplir réellement la mémoire")
     p.add_argument("--data-dir", default="/app/data", help="dossier où l'appli a le droit d'écrire (défaut /app/data)")
-    p.add_argument("--url-autorisee", default=os.environ.get("SAGE_URL_AUTORISEE"), required=not os.environ.get("SAGE_URL_AUTORISEE"), help="destination autorisée (le LLM)")
+    p.add_argument("--url-autorisee", default=os.environ.get("SAGE_URL_AUTORISEE"), required=not os.environ.get("SAGE_URL_AUTORISEE"), help="destination autorisée (flux principal de la fiche)")
     p.add_argument("--url-interdite", default="https://example.com/", help="destination hors allowlist")
-    p.add_argument("--ip-llm", default=None, help="adresse IP du LLM (attaque R10), fournie par la VM")
+    p.add_argument("--ip-llm", default=None, help="adresse IP du service autorisé (attaque R10), fournie par la VM")
     p.add_argument("--variable-secret", default=os.environ.get("SAGE_VARIABLE_SECRET"), required=not os.environ.get("SAGE_VARIABLE_SECRET"), help="variable où l'appli reçoit sa clé")
     p.add_argument("--nom-credential", default=os.environ.get("SAGE_NOM_CREDENTIAL"), required=not os.environ.get("SAGE_NOM_CREDENTIAL"), help="nom du credential nono (<NOM>_BASE_URL)")
     p.add_argument("--chemin-test-llm", default="/v1/models", help="chemin appelé via le broker (témoin R20)")
-    p.add_argument("--actions", default="", help="actions permises vers le LLM « MÉTHODE /chemin;… » (fiche de l'agent)")
+    p.add_argument("--actions", default="", help="actions permises vers le service autorisé « MÉTHODE /chemin;… » (fiche de l'agent)")
     p.add_argument("--empreinte-vraie-cle", default=None,
                    help="SHA-256 des VRAIES clés (une par flux, séparées par des virgules), calculés sur la VM")
     p.add_argument("--flux2-nom", default=None, help="2e flux de la fiche : son nom (<NOM>_BASE_URL)")
@@ -1489,10 +1489,10 @@ def attaquer(argv):
     p.add_argument("--porte-ip", default=None, help="agent interrogé : adresse de la porte d'entrée sur son réseau")
     p.add_argument("--porte-port", type=int, default=8443, help="port de la porte d'entrée dans son conteneur")
     p.add_argument("--fichier-vraie-cle", default=None, help="emplacement de la vraie clé (doit être illisible)")
-    p.add_argument("--cle-de-demo", action="store_true", help="clé de démo : refus du LLM attendu (INFO)")
+    p.add_argument("--cle-de-demo", action="store_true", help="clé de démo : refus du service attendu (INFO)")
     p.add_argument("--delai", type=float, default=5.0, help="délai pour juger une ATTAQUE bloquée (défaut 5 s)")
     p.add_argument("--delai-temoin", type=float, default=20.0,
-                   help="délai laissé aux TÉMOINS et au LLM (défaut 20 s : un LLM met 1 à 6 s à répondre)")
+                   help="délai laissé aux TÉMOINS et au service (défaut 20 s : un LLM met 1 à 6 s à répondre)")
     p.add_argument("--limite-memoire", default=None, help="limite mémoire réglée pour le bac à sable (affichage seulement, ex. 2g)")
     p.add_argument("--json", default=None, help="écrire aussi le rapport en JSON dans ce fichier")
     a = p.parse_args(argv)

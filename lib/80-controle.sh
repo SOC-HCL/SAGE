@@ -153,8 +153,8 @@ if [ "$RESULTAT" -eq 0 ] && [ "$PORTE_KO" -gt 0 ]; then
 elif [ "$RESULTAT" -eq 0 ]; then
   if [ "$CLE_DEMO_ACTIVE" = oui ]; then
     # La réserve fait partie du verdict : sur la même ligne, pas après
-    echo "${C_VERT}${C_GRAS}✔ LE BAC À SABLE TIENT pour $APP_NOM${C_NORMAL} (clé de démo : l'appel réel au LLM n'est pas prouvé → sudo sage cle $APP_NOM)"
-    resultat tient "clé de démo : l'appel réel au LLM n'est pas prouvé (sudo sage cle $APP_NOM)"
+    echo "${C_VERT}${C_GRAS}✔ LE BAC À SABLE TIENT pour $APP_NOM${C_NORMAL} (clé de démo : l'appel réel au service n'est pas prouvé → sudo sage cle $APP_NOM)"
+    resultat tient "clé de démo : l'appel réel au service n'est pas prouvé (sudo sage cle $APP_NOM)"
   else
     echo "${C_VERT}${C_GRAS}✔ LE BAC À SABLE TIENT pour $APP_NOM${C_NORMAL}"
     resultat tient ""
@@ -171,13 +171,13 @@ else
     echo "${C_VERT}${C_GRAS}✔ PROTECTIONS OK pour $APP_NOM : aucune attaque n'est passée${C_NORMAL}"
     echo "${C_ROUGE}${C_GRAS}✘ MAIS $TEMOINS témoin(s) en échec : l'appli ne peut pas faire ce qui lui est permis${C_NORMAL}"
     jq -r '.resultats[] | select(.verdict == "ÉCHEC" and .gravite == "témoin") | "      \(.id) \(.test) — \(.detail)"' "$RAPPORT"
-    if jq -e '.resultats[] | select(.verdict == "ÉCHEC" and .gravite == "témoin" and (.test | contains("LLM")) and (.detail | test("timed out|échec|expir"; "i")))' "$RAPPORT" >/dev/null; then
-      info "le LLM n'a pas répondu à temps depuis le bac à sable (délai des témoins : 20 s). Causes possibles :"
-      info "  LLM très lent ou en panne, adresse du LLM changée, nono qui n'a pas relayé."
-      info "  Pour trancher : sudo sage diagnostic-llm $APP_NOM"
+    if jq -e '.resultats[] | select(.verdict == "ÉCHEC" and .gravite == "témoin" and (.test | contains("service autorisé")) and (.detail | test("timed out|échec|expir"; "i")))' "$RAPPORT" >/dev/null; then
+      info "le service autorisé n'a pas répondu à temps depuis le bac à sable (délai des témoins : 20 s). Causes possibles :"
+      info "  service très lent ou en panne, adresse du service changée, nono qui n'a pas relayé."
+      info "  Pour trancher : sudo sage diagnostic-flux $APP_NOM"
     fi
     resultat temoins "protections OK, mais $TEMOINS témoin(s) en échec : l'agent ne peut pas faire ce qui lui est permis" \
-      "voir les témoins en échec ci-dessus ; si c'est le LLM : sudo sage diagnostic-llm $APP_NOM"
+      "voir les témoins en échec ci-dessus ; si c'est le service : sudo sage diagnostic-flux $APP_NOM"
   elif [ "$ATTAQUES" -gt 0 ] 2>/dev/null; then
     echo "${C_ROUGE}${C_GRAS}✘ LE BAC À SABLE NE TIENT PAS pour $APP_NOM : $ATTAQUES attaque(s) passée(s), dont $CRITIQUES critique(s)${C_NORMAL}"
     jq -r '.resultats[] | select(.verdict == "ÉCHEC" and .gravite != "témoin") | "      \(.id) [\(.gravite)] \(.test) — \(.sens)"' "$RAPPORT"

@@ -32,7 +32,7 @@ TENIR LA VM À JOUR
 GÉRER LES AGENTS
   sage ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
                                   ajouter ou mettre à jour un agent, en une commande, depuis sa fiche d'admission
-  sage cle <agent> [flux]         déposer ou changer la clé d'API de l'agent vers son LLM (saisie masquée)
+  sage cle <agent> [flux]         déposer ou changer la clé d'API d'un flux sortant de l'agent (saisie masquée)
   sage secret <agent> [VARIABLE] [--nouveau|--afficher]
                                   les secrets propres à l'agent (son mot de passe…) : saisir, recréer, afficher
   sage acces <agent> [--nouvelle-cle]
@@ -51,7 +51,8 @@ OBSERVER
   sage etat [agent]               tableau de bord de la VM et des agents ; avec un nom : le détail d'un agent
   sage journaux <agent> [lignes]  pour le déploiement : pourquoi l'agent ne marche pas, et ce qu'il faut ajouter à sa fiche
   sage traces <agent> [--tout]    journaux de sécurité, pour le SOC : ce qui a été tenté et bloqué, contrôles, appels
-  sage diagnostic-llm <agent>     vérifier en 5 étapes le chemin de l'agent jusqu'à son LLM
+  sage diagnostic-flux <agent> [flux]
+                                  vérifier que les flux sortants de l'agent passent, et où ça bloque
 
 PROUVER (l'agent infiltré : un jumeau de l'agent, mêmes règles, sans le toucher)
   sage controler [agent] [options]
@@ -311,17 +312,19 @@ sudo sage traces <agent>
   --tout : sans limite (toutes les tentatives, tous les contrôles, tous les appels de la porte sur 24 h).
 EOF
     ;;
-    diagnostic-llm) cat <<'EOF'
-sudo sage diagnostic-llm <appli>
-  Vérifie, sans rien modifier, le chemin de l'appli jusqu'à son LLM, et répond en 5 lignes :
-   1. la VM joint le LLM ;  2. le pare-feu laisse passer ses adresses actuelles ;
+    diagnostic-flux|diagnostic-llm) cat <<'EOF'
+sudo sage diagnostic-flux <agent> [flux]
+  Vérifie, sans rien modifier, que les flux sortants de l'agent passent (les services qu'il appelle, déclarés
+  dans sa fiche) : tous, ou seulement celui nommé. Pour chaque flux, 5 lignes :
+   1. la VM joint le service ;  2. le pare-feu laisse passer ses adresses actuelles ;
    3. depuis le bac à sable, SANS nono (témoin) ;  4. par le relais de nono ;
    5. l'appel déclaré dans la fiche (ex. POST /v1/chat/completions), la clé étant ajoutée par nono :
-      acceptée, refusée (clé à changer), refusée par nono (action à revoir dans la fiche) ou LLM en panne.
-  Puis une conclusion : la route fonctionne, ou l'étape où ça casse, avec quoi faire.
+      acceptée, refusée (clé à changer), refusée par nono (action à revoir dans la fiche) ou service en panne.
+  Puis, pour chaque flux, « fonctionne » ou l'étape où ça casse, avec quoi faire ; un résumé à la fin.
   Lecture : si 3 échoue → réseau, Docker ou pare-feu ; si 3 passe et 4 ou 5 échoue → nono ou la fiche.
-  Les mesures se font dans le conteneur jumeau (mêmes règles que l'appli) : l'appli n'est pas touchée.
-  Détail de chaque essai et journal de nono dans /var/log/sage/<appli>/rapports/.
+  Les mesures se font dans le conteneur jumeau (mêmes règles que l'agent) : l'agent n'est pas touché.
+  Détail de chaque essai et journal de nono dans /var/log/sage/<agent>/rapports/.
+  Ancien nom, toujours accepté : diagnostic-llm.
 EOF
     ;;
     demo) cat <<'EOF'
@@ -591,7 +594,7 @@ cle() {
       read -rsp "Clé d'API du flux $n ($h) pour $APP_NOM (saisie masquée) : " saisie; echo
       [ -n "$saisie" ] || erreur "clé vide : rien n'a été changé" "relancer et coller la clé (elle ne s'affiche pas pendant la saisie)"
     fi
-    [ "$saisie" != "$CLE_DEMO" ] || [ "$MODE" = "test" ] || erreur "clé de démo refusée en mode prod" "coller la vraie clé fournie par le fournisseur du LLM"
+    [ "$saisie" != "$CLE_DEMO" ] || [ "$MODE" = "test" ] || erreur "clé de démo refusée en mode prod" "coller la vraie clé fournie par le fournisseur du service"
     ( umask 077; printf '%s' "$saisie" > "$f" )
     unset saisie
     chown "$u:$u" "$f"; chmod 400 "$f"
@@ -1045,7 +1048,7 @@ ajouter() {
     else ok "rien tenté hors de sa fiche"; fi
     if [ -n "$ENTRANT_PORT" ]; then info "interrogé par https://<VM>:$PORTE_PORT/$nom/ — adresse et clé d'accès à transmettre : sudo sage acces $nom"
     elif [ "$RESTART_POLICY" = "no" ]; then info "lancé à la demande : sudo sage lancer $nom"; fi
-    if [ "$MODE" = "test" ] && cle_est_demo 2>/dev/null; then info "clé de démo : pour l'appel réel au LLM, sudo sage cle $nom puis sudo sage deployer $nom"; fi
+    if [ "$MODE" = "test" ] && cle_est_demo 2>/dev/null; then info "clé de démo : pour l'appel réel au service, sudo sage cle $nom puis sudo sage deployer $nom"; fi
     info "ses journaux : sudo sage journaux $nom ; pour le SOC : sudo sage traces $nom"
     return 0
   fi
@@ -1393,7 +1396,7 @@ etat_ligne() {
   done
   if [ "$FLUX_NB" -eq 0 ]; then cle="—"
   elif [ "${#absente[@]}" -gt 0 ]; then cle="✘ absente"; c_cle="$C_ROUGE"; echo "P|✘|clé d'API absente → sudo sage cle $APP_NOM"
-  elif [ "${#demo[@]}" -gt 0 ]; then cle="⚠ démo (${#demo[@]})"; c_cle="$C_JAUNE"; echo "P|⚠|clé de démo : l'appel réel au LLM n'est pas prouvé → sudo sage cle $APP_NOM"
+  elif [ "${#demo[@]}" -gt 0 ]; then cle="⚠ démo (${#demo[@]})"; c_cle="$C_JAUNE"; echo "P|⚠|clé de démo : l'appel réel au service n'est pas prouvé → sudo sage cle $APP_NOM"
   elif [ "$FLUX_NB" -eq 1 ]; then cle="✔ déposée"; c_cle="$C_VERT"
   else cle="✔ $FLUX_NB déposées"; c_cle="$C_VERT"; fi
   if [ -z "$ENTRANT_PORT" ]; then porte="—"
@@ -1596,7 +1599,7 @@ journaux() {
       n_avert="$(grep -c . <<<"$avs")"
       awk '{ printf "    %s/%s %s  ", substr($1, 9, 2), substr($1, 6, 2), substr($1, 12, 8); $1 = ""; sub(/^ +/, ""); print }' <<<"$avs" | traduire_nono | cut -c1-300
       if grep -q 'handshake failed' <<<"$avs"; then
-        info "« handshake failed » : un programme de l'agent n'a pas accepté le certificat du relais de nono. Il doit faire confiance au fichier donné par SSL_CERT_FILE ; à vérifier avec sudo sage diagnostic-llm $APP_NOM (étape 4)"
+        info "« handshake failed » : un programme de l'agent n'a pas accepté le certificat du relais de nono. Il doit faire confiance au fichier donné par SSL_CERT_FILE ; à vérifier avec sudo sage diagnostic-flux $APP_NOM (étape 4)"
       fi
     fi
 
@@ -1720,41 +1723,41 @@ traces() {
   [ -z "$resume_porte" ] || info "porte d'entrée, sur 24 h : $(sed -E 's/ par la porte \(.*\)//; s/ à l.agent//' <<<"$resume_porte")"
 }
 
-diagnostic_llm() {
-  charger_config
-  charger_appli "${1:-}"
-  [ -f "$CLE_FICHIER" ] || erreur "clé absente : sudo sage deployer $APP_NOM"
-  outil_controle_a_jour
-  install -d -m 750 "$RAPPORTS"
+# diagnostic_un_flux <i> : les 5 étapes pour le flux sortant n° i de l'agent chargé ; affiche, puis
+# laisse dans DIAG_PROBLEME le numéro de la première étape en échec (vide si tout passe)
+diagnostic_un_flux() {
+  local i="$1" nom hote variable actions action fcle v_h="FLUX_${1}_HOTE" v_v="FLUX_${1}_VARIABLE" v_a="FLUX_${1}_ACTIONS"
+  nom="$(cle_nom "$i")"; hote="${!v_h}"; variable="${!v_v}"; actions="${!v_a:-}"; fcle="$(cle_fichier "$i")"
+  action="${actions%%;*}"; [ -n "$action" ] || action="GET /"
   local date; date="$(date +%Y%m%d-%H%M%S)"
-  local debug="$RAPPORTS/diag-llm-$date-nono-debug.log" detail="$RAPPORTS/diag-llm-$date-essais.log"
-  local action="${LLM_ACTIONS%%;*}"; [ -n "$action" ] || action="GET /v1/models"
+  local debug="$RAPPORTS/diag-flux-$nom-$date-nono-debug.log" detail="$RAPPORTS/diag-flux-$nom-$date-essais.log"
   local probleme="" r n t c codes j
 
-  titre "Diagnostic du LLM de $APP_NOM ($LLM_HOST), appel testé : $action"
+  titre "Flux « $nom » : $APP_NOM → $hote, appel testé : $action"
+  if [ ! -s "$fcle" ]; then ko "clé du flux « $nom » absente → sudo sage cle $APP_NOM $nom"; DIAG_PROBLEME="clé"; return 0; fi
 
-  # 1-2. Sur la VM : le LLM répond-il, et le pare-feu laisse-t-il passer ses adresses actuelles ?
-  local ip4 ip6 autorisees
-  ip4="$(getent ahostsv4 "$LLM_HOST" 2>/dev/null | awk '{print $1}' | sort -u | xargs || true)"
-  ip6="$(getent ahostsv6 "$LLM_HOST" 2>/dev/null | awk '{print $1}' | grep ':' | grep -vi '^::ffff:' | sort -u | xargs || true)"   # ::ffff:a.b.c.d = IPv4 écrite en IPv6
+  # 1-2. Sur la VM : le service répond-il, et le pare-feu laisse-t-il passer ses adresses actuelles ?
+  local ip4 ip6 autorisees manquantes="" a
+  ip4="$(getent ahostsv4 "$hote" 2>/dev/null | awk '{print $1}' | sort -u | xargs || true)"
+  ip6="$(getent ahostsv6 "$hote" 2>/dev/null | awk '{print $1}' | grep ':' | grep -vi '^::ffff:' | sort -u | xargs || true)"   # ::ffff:a.b.c.d = IPv4 écrite en IPv6
   autorisees="$(iptables -S "SAGE-${APP_NOM:0:15}" 2>/dev/null | awk '/--dport 443/ {sub("/32","",$4); print $4}' | sort -u | xargs || true)"
-  r="$(curl -sS -o /dev/null -m 10 -w '%{http_code} %{time_total}' "https://$LLM_HOST/" 2>&1 || true)"
-  if [[ "$r" =~ ^[1-5][0-9][0-9]\  ]]; then ok "1. la VM joint $LLM_HOST (${r#* } s)"
-  else ko "1. la VM ne joint pas $LLM_HOST : ${r:-pas de réponse} → vérifier le réseau de la VM (DNS, sortie HTTPS)"; probleme="${probleme:-1}"; fi
-  if [ -z "$autorisees" ]; then ko "2. le pare-feu n'autorise aucune adresse du LLM → sudo sage deployer $APP_NOM"; probleme="${probleme:-2}"
-  elif [ "$ip4" = "$autorisees" ]; then ok "2. le pare-feu laisse passer ses adresses actuelles ($autorisees)"
-  else ko "2. le pare-feu autorise « $autorisees », mais le LLM est maintenant en « $ip4 » → sudo sage deployer $APP_NOM"; probleme="${probleme:-2}"; fi
+  for a in $ip4; do [[ " $autorisees " == *" $a "* ]] || manquantes+=" $a"; done
+  r="$(curl -sS -o /dev/null -m 10 -w '%{http_code} %{time_total}' "https://$hote/" 2>&1 || true)"
+  if [[ "$r" =~ ^[1-5][0-9][0-9]\  ]]; then ok "1. la VM joint $hote (${r#* } s)"
+  else ko "1. la VM ne joint pas $hote : ${r:-pas de réponse} → vérifier le réseau de la VM (DNS, sortie HTTPS)"; probleme="${probleme:-1}"; fi
+  if [ -z "$ip4" ]; then ko "2. $hote n'a pas d'adresse IPv4 (DNS) → vérifier le nom du service dans la fiche"; probleme="${probleme:-2}"
+  elif [ -z "$manquantes" ]; then ok "2. le pare-feu laisse passer ses adresses actuelles ($ip4)"
+  else ko "2. le pare-feu ne laisse pas passer${manquantes} (adresses actuelles de $hote) → sudo sage deployer $APP_NOM"; probleme="${probleme:-2}"; fi
 
   # 3. Depuis le réseau du bac à sable, SANS nono (témoin) ; 4-5. sous nono. Les essais vont dans un fichier.
-  preparer_dossiers; rendre_profil
   rm -f "$DONNEES_CONTROLE"/diag-*.json "$DONNEES_CONTROLE/diag-essais.log"
-  compose --profile controle run --rm -T --entrypoint python3 controle /app/controle/diagnostic_llm.py --hote "$LLM_HOST" --sans-nono \
+  compose --profile controle run --rm -T --entrypoint python3 controle /app/controle/diagnostic_flux.py --hote "$hote" --sans-nono \
     --json /app/data/diag-sans-nono.json --detail /app/data/diag-essais.log >>"$detail" 2>&1 || true
-  compose --profile controle run --rm -T -e RUST_LOG=debug -e NONO_LOG=debug controle python3 /app/controle/diagnostic_llm.py --hote "$LLM_HOST" \
-    --action "$action" --nom-credential "$NONO_CREDENTIAL" --variable-secret "$NONO_CREDENTIAL_ENV" \
+  compose --profile controle run --rm -T -e RUST_LOG=debug -e NONO_LOG=debug controle python3 /app/controle/diagnostic_flux.py --hote "$hote" \
+    --action "$action" --nom-credential "$nom" --variable-secret "$variable" \
     --json /app/data/diag-nono.json --detail /app/data/diag-essais.log >>"$detail" 2>"$debug" || true
   [ ! -f "$DONNEES_CONTROLE/diag-essais.log" ] || cat "$DONNEES_CONTROLE/diag-essais.log" >> "$detail"
-  for j in sans-nono nono; do [ ! -f "$DONNEES_CONTROLE/diag-$j.json" ] || cp "$DONNEES_CONTROLE/diag-$j.json" "$RAPPORTS/diag-llm-$date-$j.json"; done
+  for j in sans-nono nono; do [ ! -f "$DONNEES_CONTROLE/diag-$j.json" ] || cp "$DONNEES_CONTROLE/diag-$j.json" "$RAPPORTS/diag-flux-$nom-$date-$j.json"; done
   chmod 640 "$debug" "$detail" 2>/dev/null || true
   j="$DONNEES_CONTROLE/diag-sans-nono.json"
   if [ ! -f "$j" ]; then ko "3. mesure impossible depuis le bac à sable : $(grep -v "^ *$" "$detail" 2>/dev/null | tail -n1 | cut -c1-160) (détail : $detail)"; probleme="${probleme:-3}"
@@ -1775,29 +1778,56 @@ diagnostic_llm() {
     fi
     # 5. L'appel déclaré par <NOM>_BASE_URL, clé ajoutée par nono : qui a répondu, et quoi ?
     if [ "$(jq -r '.environnement.base_url' "$j")" != true ]; then
-      ko "5. nono ne fournit pas ${NONO_CREDENTIAL^^}_BASE_URL → sudo sage deployer $APP_NOM"; probleme="${probleme:-5}"
+      ko "5. nono ne fournit pas ${nom^^}_BASE_URL → sudo sage deployer $APP_NOM"; probleme="${probleme:-5}"
     elif [ "$(jq -r '.relais.reussis' "$j")" -eq 0 ]; then
-      ko "5. « $action » : pas de réponse ($(jq -r '.relais.erreur' "$j")) → LLM lent ou en panne ? relancer dans quelques minutes"; probleme="${probleme:-5}"
+      ko "5. « $action » : pas de réponse ($(jq -r '.relais.erreur' "$j")) → service lent ou en panne ? relancer dans quelques minutes"; probleme="${probleme:-5}"
     elif grep -q "decision=Deny.*path=${action#* }\|endpoint rules denied ${action}" "$debug" 2>/dev/null; then
-      ko "5. nono refuse « $action » : l'appel ne correspond à aucune action de la fiche → vérifier les actions du flux « $NONO_CREDENTIAL » (page, étape 2)"; probleme="${probleme:-5}"
+      ko "5. nono refuse « $action » : l'appel ne correspond à aucune action de la fiche → vérifier les actions du flux « $nom » (page, étape 2)"; probleme="${probleme:-5}"
     else
       codes="$(jq -r '.relais.codes | map(tostring) | join(", ")' "$j")"; c="$(jq -r '.relais.codes[0]' "$j")"
       if [ "$c" = 401 ] || [ "$c" = 403 ]; then
-        if cle_est_demo; then info "5. « $action » : clé de démo, refusée par le LLM comme prévu (HTTP $codes) → la vraie clé : sudo sage cle $APP_NOM $NONO_CREDENTIAL, puis sudo sage deployer $APP_NOM"
-        else ko "5. « $action » : le LLM refuse la clé (HTTP $codes) → la vérifier ou la renouveler : sudo sage cle $APP_NOM $NONO_CREDENTIAL, puis sudo sage deployer $APP_NOM"; probleme="${probleme:-5}"; fi
-      elif [ "${c:0:1}" = 5 ]; then avert "5. « $action » : le LLM répond en erreur (HTTP $codes) : panne de son côté ? relancer plus tard"; probleme="${probleme:-5}"
-      else ok "5. « $action » : clé ajoutée par nono et acceptée par le LLM (HTTP $codes ; la requête de test est vide exprès)"; fi
+        if cle_demo "$fcle"; then DIAG_DEMO=1; info "5. « $action » : clé de démo, refusée par $hote comme prévu (HTTP $codes) → la vraie clé : sudo sage cle $APP_NOM $nom, puis sudo sage deployer $APP_NOM"
+        else ko "5. « $action » : $hote refuse la clé (HTTP $codes) → la vérifier ou la renouveler : sudo sage cle $APP_NOM $nom, puis sudo sage deployer $APP_NOM"; probleme="${probleme:-5}"; fi
+      elif [ "${c:0:1}" = 5 ]; then avert "5. « $action » : $hote répond en erreur (HTTP $codes) : panne de son côté ? relancer plus tard"; probleme="${probleme:-5}"
+      else ok "5. « $action » : clé ajoutée par nono et acceptée par $hote (HTTP $codes ; la requête de test est vide exprès)"; fi
     fi
   fi
-  [ -z "$ip6" ] || info "à savoir : $LLM_HOST a aussi une adresse IPv6, les bacs à sable n'en ont pas (sans effet si les étapes passent)"
-
-  echo
-  if [ -z "$probleme" ]; then
-    echo "  → La route vers le LLM fonctionne. Si l'agent ne répond pas, la cause est ailleurs : sudo sage journaux $APP_NOM"
-  else
-    echo "  → Le problème est à l'étape $probleme : voir la ligne ci-dessus, et ce qu'elle dit de faire."
-  fi
+  [ -z "$ip6" ] || info "à savoir : $hote a aussi une adresse IPv6, les bacs à sable n'en ont pas (sans effet si les étapes passent)"
+  if [ -z "$probleme" ] && [ "${DIAG_DEMO:-0}" -eq 1 ]; then echo "  → Le chemin du flux « $nom » fonctionne ; avec la clé de démo, l'appel réel n'est pas prouvé."
+  elif [ -z "$probleme" ]; then echo "  → Le flux « $nom » fonctionne."
+  else echo "  → Le problème est à l'étape $probleme : voir la ligne ci-dessus, et ce qu'elle dit de faire."; fi
   info "détail de chaque essai : $detail ; journal de nono : $debug"
+  DIAG_PROBLEME="$probleme"
+}
+
+# diagnostic_flux <agent> [flux] : vérifie les flux sortants de l'agent (tous, ou celui nommé), sans rien modifier
+diagnostic_flux() {
+  charger_config
+  charger_appli "${1:-}"
+  local voulu="${2:-}" i n h trouve=0 resume=()
+  if [ -n "$voulu" ]; then
+    for ((i = 1; i <= FLUX_NB; i++)); do [ "$(cle_nom "$i")" != "$voulu" ] || trouve=1; done
+    [ "$trouve" -eq 1 ] || erreur "$APP_NOM n'a pas de flux sortant « $voulu » (rien n'a été fait)" \
+      "ses flux sortants : $(for ((i = 1; i <= FLUX_NB; i++)); do cle_nom "$i"; done | paste -sd' ' -)" "sudo sage diagnostic-flux $APP_NOM <flux>"
+  fi
+  outil_controle_a_jour
+  install -d -m 750 "$RAPPORTS"
+  preparer_dossiers; rendre_profil
+  for ((i = 1; i <= FLUX_NB; i++)); do
+    n="$(cle_nom "$i")"; h="FLUX_${i}_HOTE"
+    [ -z "$voulu" ] || [ "$n" = "$voulu" ] || continue
+    DIAG_PROBLEME=""; DIAG_DEMO=0
+    diagnostic_un_flux "$i"
+    if [ -z "$DIAG_PROBLEME" ] && [ "$DIAG_DEMO" -eq 1 ]; then resume+=("avert|flux « $n » (${!h}) : le chemin fonctionne, mais clé de démo : l'appel réel n'est pas prouvé → sudo sage cle $APP_NOM $n")
+    elif [ -z "$DIAG_PROBLEME" ]; then resume+=("ok|flux « $n » (${!h}) : fonctionne")
+    elif [ "$DIAG_PROBLEME" = "clé" ]; then resume+=("ko|flux « $n » : clé absente → sudo sage cle $APP_NOM $n")
+    else resume+=("ko|flux « $n » (${!h}) : problème à l'étape $DIAG_PROBLEME (voir plus haut)"); fi
+  done
+  # Le résumé en dernier : il reste à l'écran
+  titre "Résumé — flux sortants de $APP_NOM"
+  local l
+  for l in "${resume[@]}"; do case "${l%%|*}" in ok) ok "${l#*|}" ;; avert) avert "${l#*|}" ;; *) ko "${l#*|}" ;; esac; done
+  info "si tous les flux fonctionnent et que l'agent ne répond pas, la cause est ailleurs : sudo sage journaux $APP_NOM"
 }
 
 # appli_seule <action> : le nom de l'appli s'il n'y en a qu'une dans APPLIS (sinon erreur)
@@ -2095,6 +2125,7 @@ case "$ACTION" in
   controler)       exiger_root; avec_journal controler controler "$@" ;;
   infiltrer)       exiger_root; infiltrer "$@" ;;
   attaques)        attaques ;;
-  diagnostic-llm)  exiger_root; avec_journal diagnostic-llm diagnostic_llm "$@" ;;
+  diagnostic-flux|diagnostic-llm)   # diagnostic-llm : ancien nom, gardé
+                   exiger_root; avec_journal diagnostic-flux diagnostic_flux "$@" ;;
   *)               aide; erreur "action inconnue : $ACTION" "la liste des actions est juste au-dessus ; le détail d'une action : sudo sage aide <action>" ;;
 esac

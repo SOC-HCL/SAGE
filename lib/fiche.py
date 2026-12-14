@@ -278,12 +278,12 @@ def verifier(data):
 
     flux = data.get("flux")
     if not isinstance(flux, list) or not flux:
-        err.append("« flux » : au moins un flux (le LLM)")
+        err.append("« flux » : au moins un flux sortant (le service qu'appelle l'agent)")
         flux = []
     entrants = [f for f in flux if isinstance(f, dict) and "entrant" in f]
     sortants = [f for f in flux if not (isinstance(f, dict) and "entrant" in f)]
     if flux and not sortants:
-        err.append("« flux » : au moins un flux sortant HTTPS avec clé d'API (le LLM)")
+        err.append("« flux » : au moins un flux sortant HTTPS avec clé d'API")
     if len(sortants) > FLUX_MAX:
         err.append(f"{len(sortants)} flux sortants déclarés : {FLUX_MAX} au plus par agent")
     if len(entrants) > 1:

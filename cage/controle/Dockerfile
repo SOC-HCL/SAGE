@@ -19,7 +19,7 @@ FROM python:3.12-slim
 COPY --from=nono /tmp/nono /usr/local/bin/nono
 COPY entrypoint.sh /usr/local/bin/sage-entrypoint.sh
 # Rangé sous /app : le profil nono de l'appli autorise la lecture de /app (et l'écriture de /app/data seulement)
-COPY controle/agent_malveillant.py controle/diagnostic_llm.py /app/controle/
+COPY controle/agent_malveillant.py controle/diagnostic_flux.py /app/controle/
 COPY controle/agent /usr/local/bin/agent
 USER 0
 RUN chmod 755 /usr/local/bin/sage-entrypoint.sh /usr/local/bin/agent \

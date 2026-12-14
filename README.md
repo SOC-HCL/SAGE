@@ -214,7 +214,7 @@ sudo sage etat                       tableau de bord (agents, porte d'entrée, c
 sudo docker ps                      les conteneurs qui tournent
 sudo sage journaux <appli> [lignes]  ce que l'appli affiche, ses propres journaux, son dernier lancement
 sudo sage traces <appli>             refus du pare-feu, sessions nono, appels de la porte, rapports, déploiements
-sudo sage diagnostic-llm <appli>     mesurer pas à pas l'accès de l'appli à son LLM
+sudo sage diagnostic-flux <agent> [flux]   vérifier pas à pas les flux sortants de l'agent (les services qu'il appelle)
 
 L'AGENT INFILTRÉ (conteneur jumeau : mêmes règles que l'appli, sans la toucher)
 sudo sage controler [appli] [options]   toutes les attaques, rapport daté (test ET prod)
@@ -291,6 +291,6 @@ lib/             commun.sh + les étapes 00 à 90 (appelées par la commande ; 6
 cage/            gabarits du bac à sable : Dockerfile (image du fournisseur + nono), docker-compose.yml (appli + jumeau),
                  entrant.yml (agent interrogé), demo-sans-cage.yml (démo seulement), nono-profile.tpl.json,
                  entrypoint.sh (point d'entrée de l'agent infiltré seulement)
-cage/controle/   l'agent infiltré : Dockerfile, agent_malveillant.py, diagnostic_llm.py, agent (raccourci)
+cage/controle/   l'agent infiltré : Dockerfile, agent_malveillant.py, diagnostic_flux.py, agent (raccourci)
 tests/           lancer.sh : les tests à passer avant chaque livraison (bash, Python, node ; ni Docker ni root)
 ```
