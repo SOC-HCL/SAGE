@@ -32,7 +32,7 @@ TENIR LA VM À JOUR
 GÉRER LES AGENTS
   sage ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
                                   ajouter ou mettre à jour un agent, en une commande, depuis sa fiche d'admission
-  sage cle <agent> [flux]         déposer ou changer la clé d'API d'un flux sortant de l'agent (saisie masquée)
+  sage cle <agent> [flux]         déposer ou changer la clé d'API d'un flux sortant : saisie masquée
   sage secret <agent> [VARIABLE] [--nouveau|--afficher]
                                   les secrets propres à l'agent (son mot de passe…) : saisir, recréer, afficher
   sage acces <agent> [--nouvelle-cle]
@@ -116,10 +116,11 @@ sudo sage maj [--sans-systeme] [--sans-nono] [--sans-porte] [--accepter-sans-emp
        (publiée par nono) ; sage.conf est mis à jour (l'ancien est gardé en copie datée) ;
        la porte d'entrée (s'il y en a une) : si une nginx STABLE plus récente est publiée (image sans root
        de nginx), sage.conf est mis à jour avec son empreinte (PORTE_IMAGE) ;
-    3. reconstruit les bacs à sable de tous les agents et la porte d'entrée (deployer) ;
+    3. reconstruit les bacs à sable de tous les agents et la porte (deployer) ;
     4. relance l'agent infiltré contre tous les agents (controler), avec les essais de la porte.
-  Si un bac à sable ou la porte ne tient plus : retour automatique aux versions précédentes de nono et de la porte,
-  bacs à sable reconstruits et recontrôlés. Le kit lui-même (/opt/sage) se met à jour à la main (sage.zip).
+  Si un bac à sable ou la porte ne tient plus : retour automatique aux versions précédentes (nono, porte),
+  bacs à sable reconstruits et recontrôlés. Le kit lui-même (/opt/sage) se met à jour à la main
+  (sage.zip) ; il apporte aussi les images de base des bacs à sable et de l'agent infiltré, figées dans le kit.
   Mise à jour de Docker : les agents permanents s'arrêtent quelques secondes puis repartent.
   --sans-systeme : ne touche pas à Debian ni à Docker.   --sans-nono : ne change pas de nono.
   --sans-porte : ne change pas la version de la porte d'entrée.
@@ -202,11 +203,11 @@ EOF
     ;;
     cle) cat <<'EOF'
 sudo sage cle <appli> [flux]
-  Saisie masquée des clés d'API de l'agent, une par flux de sa fiche (rien ne s'affiche).
-  Avec un nom de flux (ex. sudo sage cle assistant-cr mistral) : la clé de ce flux seulement.
-  Sans nom de flux : la clé de chaque flux, l'un après l'autre ; Entrée sans rien taper garde la clé actuelle.
-  Rangées dans /etc/sage/secrets/<appli>/<flux>, lisibles seulement par nono dans le bac à sable.
-  Jamais affichées ni journalisées (seuls la date et le flux le sont).
+  Saisie masquée des clés d'API de l'agent (une par flux de sa fiche). Rien ne s'affiche pendant la saisie.
+  Avec un nom de flux (ex. sudo sage cle assistant-cr mistral) : celui-là seulement.
+  Sans nom : chacun, l'un après l'autre ; Entrée sans rien taper garde la valeur actuelle.
+  Clés : /etc/sage/secrets/<appli>/<flux>, lisibles seulement par nono dans le bac à sable.
+  Jamais affichés ni journalisés (seuls la date et le nom le sont).
   En mode prod, la clé de démo est refusée. Ensuite : « sudo sage deployer <appli> ».
 EOF
     ;;
@@ -561,7 +562,7 @@ generer() {
   if [ -n "$(ls -A "$tmpf")" ]; then
     rm -rf "$fd"; install -d -m 755 -o root -g root "$fd"
     cp "$tmpf"/* "$fd"/ && chmod 644 "$fd"/* && chown root:root "$fd"/*
-    ok "fichiers de configuration : $(ls "$fd" | wc -l) dans $fd (posés en lecture seule dans le bac à sable)"
+    ok "fichiers de configuration : $(find "$fd" -maxdepth 1 -type f | wc -l) dans $fd (posés en lecture seule dans le bac à sable)"
   else
     rm -rf "$fd"
   fi
@@ -581,13 +582,15 @@ cle() {
     noms+=("$(cle_nom "$i")")
     if [ -z "$voulu" ] || [ "$(cle_nom "$i")" = "$voulu" ]; then liste+=("$i"); fi
   done
+  [ "${#noms[@]}" -gt 0 ] || erreur "$APP_NOM n'a pas de flux à clé : rien à saisir"
   [ "${#liste[@]}" -gt 0 ] || erreur "flux inconnu pour $APP_NOM : $voulu" "les flux de sa fiche : ${noms[*]} — ex. sudo sage cle $APP_NOM ${noms[0]}"
-  [ -t 0 ] || erreur "la saisie de la clé demande un terminal (elle n'est jamais passée en argument)" "se connecter en SSH et relancer la commande à la main, sans redirection ni tube"
+  [ -t 0 ] || erreur "la saisie demande un terminal (une clé ou un mot de passe n'est jamais passé en argument)" "se connecter en SSH et relancer la commande à la main, sans redirection ni tube"
   preparer_dossiers
-  local u f n h saisie changees=0; u="$(uid_hote)"
+  local u f n h saisie changees=0 plusieurs=0; u="$(uid_hote)"
+  [ "${#liste[@]}" -le 1 ] || plusieurs=1
   for i in "${liste[@]}"; do
     f="$(cle_fichier "$i")"; n="$(cle_nom "$i")"; h="FLUX_${i}_HOTE"; h="${!h}"
-    if [ "${#liste[@]}" -gt 1 ]; then
+    if [ "$plusieurs" -eq 1 ]; then
       read -rsp "Clé d'API du flux $n ($h) pour $APP_NOM (saisie masquée, Entrée = garder l'actuelle) : " saisie; echo
       if [ -z "$saisie" ]; then info "clé « $n » : gardée"; continue; fi
     else
@@ -603,7 +606,7 @@ cle() {
     echo "$(date -Is) clé changée pour $APP_NOM (flux $n) par ${SUDO_USER:-root}" >> "$VARLOG_DIR/deploiements/cles.log"
     changees=$((changees + 1))
   done
-  [ "$changees" -eq 0 ] || info "l'agent la prendra à son redémarrage : sudo sage deployer $APP_NOM"
+  [ "$changees" -eq 0 ] || info "l'agent le prendra à son redémarrage : sudo sage deployer $APP_NOM"
 }
 
 secret() {
@@ -820,7 +823,8 @@ maj() {
     info "nono non changé (--sans-nono)"
   fi
 
-  # La porte d'entrée (seulement si elle existe) : dernière nginx stable sans root, figée par son empreinte
+  # La porte d'entrée (seulement si elle existe) : dernière nginx stable sans root, figée par son empreinte ;
+  # « deployer » (étape 3) la recrée avec la nouvelle
   local ancienne_porte="$PORTE_IMAGE" pp
   if [ "$avec_porte" -eq 1 ] && docker ps -a --format '{{.Names}}' | grep -qx sage-porte; then
     pp="$(porte_publiee)"
@@ -841,7 +845,6 @@ maj() {
   elif [ "$avec_porte" -eq 0 ]; then
     info "porte d'entrée non changée (--sans-porte)"
   fi
-
   titre "3/4 — Reconstruire les bacs à sable"
   if [ -z "${APPLIS// /}" ]; then ok "aucun agent sur la VM : rien à reconstruire"; return 0; fi
   deployer
@@ -853,7 +856,7 @@ maj() {
     return 0
   fi
   if [ -n "$ancien_conf" ]; then
-    avert "le bac à sable ne tient plus pour : $ECHECS — retour à nono $ancienne et à la porte $ancienne_porte"
+    avert "le bac à sable ne tient plus pour : $ECHECS — retour aux réglages d'avant ($ancien_conf : nono $ancienne, porte $ancienne_porte)"
     cp -p "$ancien_conf" "$CONFIG"
     charger_config
     deployer
@@ -1666,6 +1669,7 @@ traces() {
     [ "$((total - n_agent))" -eq 0 ] || info "venant des attaques du contrôle : $cx_ctrl destination(s) bloquée(s) ($((total - n_agent)) paquets) — normal, c'est le contrôle qui les tente"
   fi
 
+
   if [ "$n_ctrl" -eq 3 ]; then sous_titre "Contrôles (les 3 derniers)"; else sous_titre "Contrôles (tous)"; fi
   local r e
   # shellcheck disable=SC2012
@@ -1679,28 +1683,31 @@ traces() {
 
   if [ -n "$ENTRANT_PORT" ] && docker ps -a --format '{{.Names}}' | grep -qx sage-porte; then
     sous_titre "Porte d'entrée, sur 24 h"
-    local appels; appels="$(docker logs --since 24h sage-porte 2>/dev/null | grep -F -e "agent=$APP_NOM " -e " \"[A-Z]* /$APP_NOM/" || true)"
+    # Seulement les lignes du journal des appels (les lignes [error] de nginx répètent la requête)
+    local appels; appels="$(docker logs --since 24h sage-porte 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' | grep -F -e "agent=$APP_NOM " -e " \"[A-Z]* /$APP_NOM/" || true)"
     if [ -z "$appels" ]; then info "aucun appel"; resume_porte="aucun appel sur 24 h"
     else
-      # Format de la porte (lib/60-porte.sh) : date IP agent=… "MÉTHODE /chemin" code durée
-      resume_porte="$(awk '{ code = $(NF-1); n++
+      # Format de la porte (lib/60-porte.sh) : date IP agent=… "MÉTHODE /chemin" code durée qui
+      resume_porte="$(awk '{ code = $6; n++
              if (code ~ /^[23]/) ok++; else if (code == 401) k++; else if (code == 403) m++; else if (code == 404) c++; else a++ }
            END { printf "%d appels : %d transmis à l'"'"'agent, %d refusés par la porte (clé absente ou fausse : %d, méthode non déclarée : %d, chemin non déclaré : %d)%s",
                         n, ok, k + m + c, k, m, c, (a ? ", " a " en erreur" : "") }' <<<"$appels")"
       info "$resume_porte"
-      local reels; reels="$(awk -v reseau="$prefixe" '{ n = split($2, o, "."); if (!(index($2, reseau) == 1 && o[n] + 0 >= 128)) c++ } END { print c + 0 }' <<<"$appels")"
+      # Appel du contrôle : marqué « controle » par la porte (jeton du kit) ; journal d'avant ce marquage (7 champs) :
+      # d'après l'adresse, comme avant
+      local reels; reels="$(awk -v reseau="$prefixe" '{ n = split($2, o, "."); ctl = (NF >= 8 ? $8 == "controle" : index($2, reseau) == 1 && o[n] + 0 >= 128); if (!ctl) c++ } END { print c + 0 }' <<<"$appels")"
       if [ "$reels" -eq 0 ]; then info "tous ces appels viennent du contrôle : aucun vrai appelant sur 24 h"
       else info "dont $reels venant de vrais appelants (les autres viennent du contrôle)"; fi
       if [ "$n_appels" -eq 6 ]; then echo "    derniers appels (date et heure UTC) :"; else echo "    tous les appels (date et heure UTC) :"; fi
-      # Le jumeau du contrôle prend son adresse dans la moitié haute du réseau de l'agent (.128 à .254)
       tail -n "$n_appels" <<<"$appels" | awk -v reseau="$prefixe" -v agent="$APP_NOM" '
-        { gsub(/"/, ""); code = $(NF-1)
+        { gsub(/"/, ""); code = $6
           if (code ~ /^[23]/) quoi = "transmis à l'"'"'agent"
           else if (code == 401) quoi = "refusé : clé absente ou fausse"
           else if (code == 403) quoi = "refusé : méthode non déclarée"
           else if (code == 404) quoi = "refusé : chemin non déclaré"
           else quoi = "erreur de l'"'"'agent ou délai dépassé"
-          n = split($2, o, "."); qui = (index($2, reseau) == 1 && o[n] + 0 >= 128 ? "contrôle" : "appelant " $2)
+          n = split($2, o, "."); ctl = (NF >= 8 ? $8 == "controle" : index($2, reseau) == 1 && o[n] + 0 >= 128)
+          qui = (ctl ? "contrôle" : "appelant")
           chemin = (index($5, "/" agent "/") == 1 ? $5 : "/" agent $5)   # appel transmis : la porte note le chemin vu par l'"'"'agent
           printf "      %s/%s %s  %-6s %-34s → %s %s (%s)\n", substr($1, 9, 2), substr($1, 6, 2), substr($1, 12, 5), $4, chemin, code, quoi, qui }'
       [ "$n_appels" -ne 6 ] || echo "    tous les appels, les contrôles et les tentatives : sudo sage traces $APP_NOM --tout"

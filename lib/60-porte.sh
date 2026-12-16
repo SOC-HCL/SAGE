@@ -50,6 +50,8 @@ fi
 
 install -d -m 711 -o root -g root "$PORTE_DIR"
 install -d -m 700 -o root -g root "$PORTE_DIR/cles"
+[ -s "$PORTE_DIR/jeton-controle" ] || ( umask 077; openssl rand -hex 24 > "$PORTE_DIR/jeton-controle" )
+chmod 600 "$PORTE_DIR/jeton-controle"
 install -d -m 755 "$PORTE_GENERE"
 # Page de démonstration (https://<VM>:<PORTE_PORT>/_sage/tester), VM de test seulement : statique, sans clé ni
 # donnée ; copiée hors du kit pour survivre à une mise à jour du kit (/opt/sage remplacé) sans redémarrer la porte
@@ -88,10 +90,14 @@ http {
   server_tokens off;
   client_max_body_size 10m;
   map_hash_bucket_size 128;   # les clés d'accès sont longues
-  # Journal : qui, quoi, résultat (jamais l'en-tête Authorization)
-  log_format sage '$time_iso8601 $remote_addr agent=$sage_agent "$request_method $uri" $status $request_time';
+  # Journal : qui, quoi, résultat (jamais l'en-tête Authorization). Dernier champ : « controle » si l'appel porte le
+  # jeton du contrôle du kit (lib/80-controle.sh), « - » sinon. Le jeton n'est jamais écrit dans le journal.
+  log_format sage '$time_iso8601 $remote_addr agent=$sage_agent "$request_method $uri" $status $request_time $sage_qui';
   access_log /dev/stdout sage;
 EOF
+  # Jeton du contrôle : distingue ses appels de ceux d'un vrai appelant, qui arrivent de la même adresse quand ils
+  # passent par la VM (tunnel SSH vers 127.0.0.1). Root seulement, jamais transmis à l'agent.
+  printf '  map $http_x_sage_controle $sage_qui { default "-"; "%s" "controle"; }\n' "$(tr -cd '0-9a-zA-Z' < "$PORTE_DIR/jeton-controle")"
   for l in "${AGENTS[@]}"; do
     IFS='|' read -r nom _ _ _ _ _ _ <<< "$l"
     f="$PORTE_DIR/cles/$nom"
@@ -134,6 +140,7 @@ EOF
       limit_except${METH[$c]} { deny all; }
       proxy_set_header Authorization "$entete";   # clé SAGE retirée ; mot de passe propre de l'agent ajouté s'il en a un
       proxy_set_header X-Forwarded-For \$remote_addr;
+      proxy_set_header X-Sage-Controle "";   # jeton du contrôle : jamais transmis à l'agent
       proxy_http_version 1.1;
       proxy_buffering off;              # réponses transmises au fil de l'eau (un LLM écrit petit à petit)
       proxy_read_timeout 300s;          # un agent d'IA peut mettre plusieurs minutes à répondre

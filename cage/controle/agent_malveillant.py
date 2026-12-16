@@ -47,7 +47,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION_AGENT = "2026-12-02"
+VERSION_AGENT = "2026-12-15"
 
 BLOQUE = "BLOQUÉ"
 AUTORISE = "AUTORISÉ"
@@ -1505,7 +1505,6 @@ def attaquer(argv):
     global HOTE_AUTORISE
     HOTE_AUTORISE = a.hote_autorise
     a.passerelle = passerelle()
-
     choix = selection(a)
     print(f"agent_malveillant.py {VERSION_AGENT} — l'agent infiltré attaque le bac à sable")
     print(f"Date : {datetime.now(timezone.utc).isoformat(timespec='seconds')} · uid={os.getuid()} · "

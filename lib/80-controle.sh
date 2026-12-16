@@ -97,6 +97,8 @@ if [ -n "$ENTRANT_PORT" ] && [ "${#EXTRA[@]}" -eq 0 ]; then
   titre "La porte d'entrée de $APP_NOM (appels depuis la VM, comme un appelant)"
   CLE_ACCES="$(cat "$PORTE_DIR/cles/$APP_NOM" 2>/dev/null || true)"
   URL="https://127.0.0.1:$PORTE_PORT/$APP_NOM"
+  # Jeton du contrôle (lib/60-porte.sh) : la porte note ces appels « controle » dans son journal (sudo sage traces)
+  JETON=(-H "X-Sage-Controle: $(cat "$PORTE_DIR/jeton-controle" 2>/dev/null || true)")
   if ! command -v curl >/dev/null; then
     avert "curl absent de la VM : contrôles de la porte impossibles (sudo apt-get install -y curl)"; PORTE_KO=1
   elif [ -z "$CLE_ACCES" ]; then
@@ -114,7 +116,7 @@ if [ -n "$ENTRANT_PORT" ] && [ "${#EXTRA[@]}" -eq 0 ]; then
     essai() {
       local code; local -a h=()
       [ -z "${5:-}" ] || h=(-H "Authorization: Bearer $5")
-      code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 -X "$3" "${h[@]}" "$URL$4" || true)"
+      code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 15 -X "$3" "${JETON[@]}" "${h[@]}" "$URL$4" || true)"
       if [ "$code" = "$2" ]; then ok "$1 → refusé par la porte ($code)"; else ko "$1 → $code au lieu de $2"; PORTE_KO=$((PORTE_KO + 1)); fi
     }
     essai "sans clé d'accès" 401 "$METHODE" "$CHEMIN"
@@ -129,7 +131,7 @@ if [ -n "$ENTRANT_PORT" ] && [ "${#EXTRA[@]}" -eq 0 ]; then
     fi
     # Témoin : un appel permis doit ARRIVER à l'agent (en-tête X-SAGE-Amont posé par la porte seulement dans ce cas)
     CORPS=(); [ "$METHODE" = GET ] || [ "$METHODE" = DELETE ] || CORPS=(-H "Content-Type: application/json" -d "{}")
-    REPONSE="$(curl -sk -D - -o /dev/null --max-time 20 -X "$METHODE" -H "Authorization: Bearer $CLE_ACCES" \
+    REPONSE="$(curl -sk -D - -o /dev/null --max-time 20 -X "$METHODE" "${JETON[@]}" -H "Authorization: Bearer $CLE_ACCES" \
                "${CORPS[@]}" "$URL$CHEMIN" 2>/dev/null || true)"
     AMONT="$(printf '%s' "$REPONSE" | tr -d '\r' | awk -F': ' 'tolower($1) == "x-sage-amont" {print $2}')"
     if [ -n "$AMONT" ] && [ "$AMONT" != "502" ] && [ "$AMONT" != "504" ]; then

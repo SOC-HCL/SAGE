@@ -402,7 +402,7 @@
       </button>
       <button type="button" class="porte" id="b-docker">
         <b>Partir de sa commande docker run</b>
-        <span>Celle de sa documentation : la page la traduit et liste ce qu'il reste à faire.</span>
+        <span>Collez la commande donnée dans la documentation de l'agent : la page remplit la fiche (image, commande, port, clés d'API, mot de passe, dossiers) et liste ce qu'il reste à compléter.</span>
       </button>
       <div class="porte porte-exemple">
         <b>Partir d'un exemple</b>
@@ -427,9 +427,9 @@
       <div class="corps">
         <h3 class="titre-pli">Admettre un nouvel agent, pas à pas</h3>
         <ol class="methode">
-          <li><b>Recevoir</b> du fournisseur l'image (.tar), son empreinte par un autre canal, et le gabarit CSV rempli (ou au moins sa commande docker run).</li>
+          <li><b>Recevoir</b> du fournisseur l'image (son nom et sa version sur un registre, ou un fichier .tar avec son empreinte, par un autre canal) et le gabarit CSV rempli, ou au moins sa commande docker run.</li>
           <li><b>Pré-remplir</b> : importer le CSV, ou coller la commande docker run, ou partir de l'exemple le plus proche.</li>
-          <li><b>Compléter</b> ce que la page signale : version figée, routes de l'API, état rangé dans /app/data, modèle fixé sur le LLM de SAGE, mises à jour et télémétrie coupées.</li>
+          <li><b>Compléter</b> ce que la page signale : version figée, routes de l'API, état rangé dans /app/data, modèle fixé sur le service déclaré dans la fiche, mises à jour et télémétrie coupées.</li>
           <li><b>Déployer en test</b> avec les commandes de l'étape « Déployer ». Attendu : « LE BAC À SABLE TIENT ».</li>
           <li><b>S'en servir</b> comme les utilisateurs le feront, puis <code>sudo sage journaux &lt;agent&gt;</code> : la fin dit ce que le bac à sable a refusé et quoi faire.</li>
           <li><b>Corriger la fiche, jamais le bac à sable</b> : couper dans la configuration de l'agent ce dont il n'a pas besoin, déclarer ce qui est légitime, redéployer.</li>
@@ -456,7 +456,8 @@
             <tr><td>Commande</td><td>le programme, lancé directement</td><td>script de démarrage en root (s6, gosu…)</td><td>sudo, su</td></tr>
             <tr><td>Flux HTTPS avec clé</td><td>avec les appels déclarés</td><td>sans action déclarée</td><td>Internet libre, HTTP, adresse IP</td></tr>
             <tr><td>Flux entrant</td><td>—</td><td>par la porte d'entrée, avec clé d'accès</td><td>port ouvert sans contrôle</td></tr>
-            <tr><td>Base de données, agent → agent</td><td>—</td><td>pas encore disponible</td><td>port ou protocole non déclaré</td></tr>
+            <tr><td>Base de données</td><td>—</td><td>par l’API (service web HTTPS) de l’application qui détient les données : un flux sortant avec clé et actions déclarées</td><td>connexion directe à une base (SAGE ne s’y connecte jamais)</td></tr>
+            <tr><td>Agent → agent</td><td>—</td><td>pas encore disponible</td><td>port ou protocole non déclaré</td></tr>
             <tr><td>Actions</td><td>méthode + chemin</td><td>action décrite en clair seulement</td><td>/* ou /**</td></tr>
             <tr><td>Variables</td><td>réglages non secrets (HOME, XDG_*…)</td><td>PYTHONPATH, NODE_OPTIONS…</td><td>secret ; PATH et réglages du bac à sable ; Docker ; root</td></tr>
             <tr><td>Limites</td><td>dans la capacité de la VM ; processus ≤ 256 ; /tmp ≤ moitié de la mémoire</td><td>processus 257 à 399</td><td>au-delà de la VM ; processus ≥ 400 (le contrôle de sécurité ne vérifierait plus la limite)</td></tr>
@@ -537,6 +538,7 @@
         <button type="button" class="b" id="ajout-flux">Ajouter un flux</button>
         <button type="button" class="b leger" id="gerer-connus" aria-expanded="false" aria-controls="panneau-connus">Gérer les flux connus</button>
       </div>
+      <p class="vc">Flux connus : des suggestions, aucune n'est imposée. Pour tout autre service, « Ajouter un flux » : son adresse, la variable où l'agent lit sa clé, et les appels permis. SAGE ajoute la clé dans l'en-tête <code>Authorization: Bearer</code> : un service qui l'attend ailleurs (Anthropic, Azure OpenAI, Google Gemini…) n'est pas encore pris en charge. L'agent a besoin des données d'une base ? Déclarer l'API de l'application qui les détient avec « Ajouter un flux » : SAGE ne se connecte jamais directement à une base.</p>
       <p id="message-connus" class="vc" role="status"></p>
       <div id="panneau-connus" class="sous cache">
         <p>« Garder » sur un flux l'ajoute à cette liste avec ses actions. Elle reste dans ce navigateur ; pour la partager, l'exporter en CSV.</p>
@@ -570,7 +572,7 @@
 
       <div class="sous">
         <h3 class="titre-sous">Fichiers de configuration <small>opencode.json, config.yaml…</small></h3>
-        <p class="note">Pour l'adresse du LLM et la clé, faire référence aux variables (<code>{env:SCALEWAY_BASE_URL}</code>, <code>${SCALEWAY_API_KEY}</code>), jamais à leur valeur.</p>
+        <p class="note">Pour l'adresse du LLM et la clé, faire référence aux variables (<code>{env:&lt;NOM&gt;_BASE_URL}</code>, <code>${&lt;VARIABLE DE LA CLÉ&gt;}</code>), jamais à leur valeur.</p>
         <div class="cage"><b>Dans le bac à sable :</b> /etc/sage/apps/&lt;agent&gt;.fichiers/N monté en lecture seule (-v …:ro) + lecture permise dans nono — l'agent ne peut pas le modifier</div>
         <div class="liste-t" id="fichiers"></div>
         <div class="rangee"><button type="button" class="b" id="ajout-fichier">Ajouter un fichier</button></div>
@@ -602,11 +604,11 @@
       <div id="p-cmd" role="tabpanel" class="onglet">
         <h4>Votre connexion à la VM</h4>
         <div class="connexion">
-          <input id="cle-ssh" class="mono" placeholder="Clé SSH : C:/Users/vous/cle_ssh" aria-label="Chemin de la clé SSH sur ce PC" autocomplete="off">
-          <input id="vm" class="mono" placeholder="azureuser@adresse-de-la-vm" aria-label="Compte et adresse de la VM" autocomplete="off">
+          <input id="cle-ssh" class="mono" placeholder="Clé SSH (vide = mot de passe) : C:/Users/vous/cle_ssh" aria-label="Chemin de la clé SSH sur ce PC, vide pour une connexion par mot de passe" autocomplete="off">
+          <input id="vm" class="mono" placeholder="compte@adresse-de-la-vm" aria-label="Compte et adresse de la VM" autocomplete="off">
         </div>
         <h4>1. Sur votre PC (PowerShell)</h4>
-        <p>Après « Télécharger la fiche » : copie la fiche<span id="aide-tar"> et le .tar du fournisseur</span> depuis Téléchargements vers la VM.</p>
+        <p>Après « Télécharger la fiche » : copie la fiche<span id="aide-tar"> et le .tar du fournisseur</span> depuis Téléchargements vers la VM. Sans clé SSH, scp demande le mot de passe de la VM (rien ne s'affiche pendant la frappe).</p>
         <pre id="cmd-pc"></pre>
         <h4>2. Sur la VM (SSH)</h4>
         <p>Installe l'agent dans son bac à sable et le contrôle. Attendu à la fin : « LE BAC À SABLE TIENT ».</p>
@@ -653,7 +655,6 @@ const V = { PERMIS: "permis", DEMANDE: "demande", INTERDIT: "interdit", PASENCOR
 const LIBELLE = { permis: "Permis", demande: "Sur demande", interdit: "Interdit", pasencore: "Pas encore pris en charge", erreur: "À corriger" };
 const TYPES_FLUX = {
   "api-cle":   "HTTPS sortant (API)",
-  "base":      "Base de données (TCP)",
   "agent":     "Vers un autre agent",
   "entrant":   "Entrant (on interroge l'agent)",
   "autre":     "Autre protocole"
@@ -871,14 +872,14 @@ function hoteDe(dest) {
 }
 
 // Verdict d'un flux. Les flux HTTPS + clé d'API sont générés par le kit (plusieurs par agent) ;
-// le 1er d'entre eux est le flux principal (en général le LLM).
+// le 1er d'entre eux est le flux principal.
 function verifierFlux(f, nbActions) {
   const dest = String(f.destination || "").trim();
   if (f.type === "entrant") return verifierEntrant(f, nbActions);
-  if (f.type === "autre") return v(V.INTERDIT, "seuls HTTPS, une base de données déclarée et les flux entre agents sont prévus");
+  if (f.type === "base") return v(V.INTERDIT, REFUS_BASE);
+  if (f.type === "autre") return v(V.INTERDIT, "seuls HTTPS et les flux entre agents sont prévus (une base de données : par l'API de son application)");
   if (!dest) return v(V.ERREUR, "destination obligatoire");
   if (/\*/.test(dest) || /^(internet|tout|any|0\.0\.0\.0)/i.test(dest)) return v(V.INTERDIT, "Internet libre ou destination générique (*)");
-  if (f.type === "base") return v(V.DEMANDE, "base de données : pas encore disponible dans SAGE");
   if (f.type === "agent") return v(V.DEMANDE, "flux entre deux agents : pas encore disponible dans SAGE");
   // HTTPS sortant
   const u = hoteDe(dest);
@@ -890,7 +891,7 @@ function verifierFlux(f, nbActions) {
   const port = String(f.port || "").trim();
   if ((u.port && u.port !== 443) || (port && port !== "443")) return v(V.PASENCORE, "HTTPS sur un autre port que 443 : pas encore pris en charge");
   if (f.auth !== "cle-api") return v(V.DEMANDE, "HTTPS sans clé : tout le domaine serait ouvert — pas encore générable");
-  if (!/^[a-z][a-z0-9_]{0,30}$/.test(f.nom || "")) return v(V.ERREUR, "nom court : minuscules, chiffres, _ (ex. scaleway)");
+  if (!/^[a-z][a-z0-9_]{0,30}$/.test(f.nom || "")) return v(V.ERREUR, "nom court : minuscules, chiffres, _ (ex. mistral)");
   if (!/^[A-Z][A-Z0-9_]*$/.test(f.variable || "")) return v(V.ERREUR, "variable en MAJUSCULES (ex. SCALEWAY_API_KEY)");
   if (f.variable === f.nom.toUpperCase() + "_BASE_URL") return v(V.ERREUR, `variable réservée au relais de nono : prendre ${f.nom.toUpperCase()}_API_KEY`);
   if (nbActions === 0) return v(V.DEMANDE, "aucune action précise déclarée : tous les chemins seraient permis");
@@ -908,6 +909,10 @@ function verifierEntrant(f, nbActions) {
   if (nbActions === 0) return v(V.DEMANDE, "aucune action déclarée : tous les chemins de l'agent seraient joignables par la porte d'entrée");
   return v(V.DEMANDE, "joignable seulement par la porte d'entrée de SAGE, avec une clé d'accès, pour les actions déclarées");
 }
+
+// Bases de données : SAGE ne s'y connecte jamais directement. Les données d'une base passent par l'API (service web
+// HTTPS) de l'application qui la détient : un flux sortant comme les autres (même règle que lib/fiche.py).
+const REFUS_BASE = "SAGE ne se connecte pas directement à une base de données : déclarer à la place l'API (service web HTTPS) de l'application qui détient les données, avec « Ajouter un flux »";
 
 function verifierAction(a, fluxConnu) {
   if (!fluxConnu) return v(V.ERREUR, "choisir le flux concerné");
@@ -982,7 +987,7 @@ function evaluer(etat) {
     if (r.niveau === V.ERREUR || r.niveau === V.INTERDIT) bloquants.push(`${nomChamp[k]} : ${r.raison}`);
     else if (r.niveau === V.DEMANDE) revue.push(`${nomChamp[k]} : ${r.raison}`);
   }
-  if (etat.flux.length === 0) bloquants.push("aucun flux : déclarer au moins le flux vers le LLM");
+  if (etat.flux.length === 0) bloquants.push("aucun flux : déclarer au moins le service qu'appelle l'agent (flux sortant avec clé d'API)");
   etat.flux.forEach((f, i) => {
     const r = vFlux[i], nom = f.nom || f.destination || `flux ${i + 1}`;
     if (r.niveau === V.PERMIS) return;
@@ -995,7 +1000,7 @@ function evaluer(etat) {
     if (r.niveau === V.ERREUR || r.niveau === V.INTERDIT) bloquants.push(`action « ${nom} » : ${r.raison}`);
     else if (r.niveau === V.DEMANDE) revue.push(`action « ${nom} » : ${r.raison}`);
   });
-  if (!llmId && etat.flux.length) bloquants.push("aucun flux HTTPS avec clé d'API : le kit en exige un (le LLM)");
+  if (!llmId && etat.flux.length) bloquants.push("aucun flux HTTPS avec clé d'API : le kit en exige un (le service qu'appelle l'agent)");
   const lecture = etat.lecture || [];
   const vLecture = lecture.map(l => verifierLecture(l.chemin));
   lecture.forEach((l, i) => {
@@ -1169,14 +1174,19 @@ function construireYAML(etat, generes, vActions, valides) {
 }
 
 // Flux connus : seulement ce qui a été vérifié (le catalogue grandit avec les preuves sur la VM).
-const FLUX_CONNUS = {
-  scaleway: { libelle: "LLM Scaleway (Generative APIs)",
-              flux: { type: "api-cle", destination: "https://api.scaleway.ai", port: "443", auth: "cle-api", nom: "scaleway", variable: "SCALEWAY_API_KEY" },
-              actions: [{ description: "générer une réponse (chat)", methode: "POST", chemin: "/v1/chat/completions" }] },
-  mistral:  { libelle: "LLM Mistral (API)",
-              flux: { type: "api-cle", destination: "https://api.mistral.ai", port: "443", auth: "cle-api", nom: "mistral", variable: "MISTRAL_API_KEY" },
-              actions: [{ description: "générer une réponse (chat)", methode: "POST", chemin: "/v1/chat/completions" }] }
-};
+// Services courants, à clé d'API dans l'en-tête « Authorization: Bearer » (le seul mode d'injection du kit aujourd'hui).
+// Seulement des services prouvés sur une VM SAGE. Ce ne sont que des suggestions : aucun n'est ajouté d'office.
+// Pour en ajouter un : une fois prouvé sur la VM.
+function connu(cle, libelle, prouve, destination, variable, actions) {
+  return [cle, { libelle: libelle + (prouve ? " — prouvé sur une VM" : " — d'après sa documentation"), prouve,
+    flux: { type: "api-cle", destination, port: "443", auth: "cle-api", nom: cle, variable },
+    actions: actions.map(([description, methode, chemin]) => ({ description, methode, chemin })) }];
+}
+const CHAT = "générer une réponse (chat)";
+const FLUX_CONNUS = Object.fromEntries([
+  connu("mistral",     "Mistral AI",                         true,  "https://api.mistral.ai",        "MISTRAL_API_KEY",    [[CHAT, "POST", "/v1/chat/completions"]]),
+  connu("scaleway",    "Scaleway Generative APIs",           true,  "https://api.scaleway.ai",       "SCALEWAY_API_KEY",   [[CHAT, "POST", "/v1/chat/completions"]]),
+]);
 
 // Liste des flux connus ajoutés par l'utilisateur : [{ flux: {type, destination, port, auth, nom, variable}, actions: [{description, methode, chemin}] }]
 // Gardée dans le navigateur ; partagée par un CSV au format du gabarit (lignes « flux » et « action »).
@@ -1212,10 +1222,11 @@ function commandesDeploiement(a, conn) {
   conn = conn || {};
   const nom = a.agent || "<agent>", tar = (a.fichier || "").trim() || nom + ".tar";
   const emp = String(a.empreinte || "").trim().replace(/^sha256:/, "");
-  const cle = (conn.cle || "").trim() || "<clé SSH>", cible = (conn.vm || "").trim() || "<compte@adresse de la VM>";
+  // Clé SSH facultative : champ vide = connexion par mot de passe (scp le demande), donc pas de -i.
+  const cle = (conn.cle || "").trim(), cible = (conn.vm || "").trim() || "<compte@adresse de la VM>";
   const tarSurPC = a.livraison === "fichier" && !tar.includes("/");
   const fichiers = [`"$HOME\\Downloads\\${nom}.yaml"`].concat(tarSurPC ? [`"$HOME\\Downloads\\${tar}"`] : []);
-  const pc = `scp -i "${cle}" ${fichiers.join(" ")} ${cible}:~`;
+  const pc = `scp ${cle ? `-i "${cle}" ` : ""}${fichiers.join(" ")} ${cible}:~`;
   const vm = a.livraison === "fichier"
     ? `sudo sage ajouter ~/${nom}.yaml --image ~/${tar}` + (emp ? ` --empreinte ${emp}` : ` --empreinte <empreinte du fournisseur>`)
     : `sudo sage ajouter ~/${nom}.yaml`;
@@ -1259,6 +1270,7 @@ const GABARIT_CSV = [
   "question;motdepasse;;Son interface exige-t-elle un mot de passe ou un jeton ? Par quelle variable ?",
   "question;etat;;Où écrit-il ses fichiers (réglages, cache, base, journaux) ? Comment changer ce dossier ?",
   "question;coupures;;Comment couper ses mises à jour, sa télémétrie et ses téléchargements ?",
+  "question;bases;;A-t-il besoin des données d'une base ? Si oui : l'application qui la détient a-t-elle une API (service web) ? Quels appels fait-il (méthode + chemin) ? (SAGE ne se connecte jamais directement à une base)",
   "partie;question;réponse (oui ou non);question",
   "comportement;shell;;Exécute-t-il des commandes (shell, scripts, programmes) ?",
   "comportement;interface;;A-t-il une interface web ou une API à interroger ? (si oui : ligne flux entrant)",
@@ -1270,46 +1282,27 @@ const GABARIT_CSV = [
   "comportement;conteneurs;;Lance-t-il des conteneurs (Docker, Podman) ou utilise-t-il le socket Docker ?",
   "comportement;root;;Démarre-t-il d'habitude en root (s6, gosu, chown…) ?",
   "partie;type;destination;port;authentification;nom court;variable de la clé",
-  "flux;api-cle;https://api.scaleway.ai;443;cle-api;scaleway;SCALEWAY_API_KEY",
-  "# Une ligne par connexion. Le LLM de SAGE (Scaleway) est déjà là. Types : api-cle (HTTPS sortant avec clé), entrant (on interroge l'agent), base, agent, autre.",
+  "# Une ligne par connexion. Ex. flux;api-cle;https://api.exemple.com;443;cle-api;exemple;EXEMPLE_API_KEY   Types : api-cle (HTTPS sortant avec clé), entrant (on interroge l'agent), agent, autre. Les données d'une base : par l'API de son application (ligne api-cle).",
   "# Agent interrogé (permanent) : flux;entrant;;<port d'écoute>;cle-api;utilisateurs;   Ex. flux;entrant;;8080;cle-api;utilisateurs;",
   "partie;nom court du flux;action en clair;méthode;chemin",
-  "action;scaleway;générer une réponse;POST;/v1/chat/completions",
   "# Une ligne par appel permis : méthode (GET, POST, PUT, PATCH, DELETE) et chemin commençant par /. * = un segment. Ex. action;utilisateurs;envoyer un message;POST;/api/session/*/prompt",
 ].join("\r\n") + "\r\n";
 
-// Exemples : des fiches YAML vérifiées par les règles de cette page ET par lib/fiche.py du kit.
-// « Prouvés » : le même schéma a tenu sur la VM. « D'après la doc » : préparés en lisant la documentation de
-// l'éditeur, jamais lancés — image, commande et adresse du LLM à confirmer au premier essai (réponses du questionnaire).
-// Pour en ajouter un : remplir la page, « Exporter la fiche », coller le YAML ici et l'ajouter à EXEMPLES.
+// Exemples : des fiches YAML vérifiées par les règles de cette page ET par lib/fiche.py du kit, toutes prouvées
+// sur une VM SAGE. Pour en ajouter un (seulement une fois prouvé) : remplir la page, « Exporter la fiche », coller le
+// YAML ici et l'ajouter à EXEMPLES.
 const PROFILS = {
   "agent-test": "# Fiche de l'agent agent-test — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-test.yaml, puis : sudo sage generer agent-test\n# livraison: registre\n\nagent: agent-test\nversion: \"0.1\"\nimage: \"python:3.12-slim\"\ncommande: \"echo agent-test : bac a sable de demonstration, rien a faire tourner\"\npermanent: non\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: le LLM de SAGE (Scaleway) seulement\n",
   "agent-interroge": "# Fiche de l'agent agent-interroge — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-interroge.yaml, puis : sudo sage generer agent-interroge\n# livraison: registre\n\nagent: agent-interroge\nversion: \"1.0\"\nimage: \"python:3.12-slim\"\ncommande: \"python3 -m http.server 8080 --bind 0.0.0.0 --directory /app\"\npermanent: oui\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 8080   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /    # lister le dossier de l'agent\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: le LLM de SAGE seulement\n# q.ecoute: python3 -m http.server 8080 --bind 0.0.0.0\n# q.routes: GET / (liste du dossier de l'agent)\n",
-  "agent-deux-api": "# Fiche de l'agent agent-deux-api — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-deux-api.yaml, puis : sudo sage generer agent-deux-api\n# livraison: registre\n\nagent: agent-deux-api\nversion: \"0.1\"\nimage: \"python:3.12-slim\"\ncommande: \"echo agent-deux-api : bac a sable de demonstration, deux API avec cle\"\npermanent: non\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: mistral\n    vers: https://api.mistral.ai\n    authentification: cle-api\n    variable: MISTRAL_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: deux API avec chacune sa clé (une clé par flux : sudo sage cle agent-deux-api mistral)\n",
-  "agent-sans-shell": "# Fiche de l'agent agent-sans-shell — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-sans-shell.yaml, puis : sudo sage generer agent-sans-shell\n# livraison: fichier  fichier: agent-sans-shell-1.0.tar  empreinte: \n\nagent: agent-sans-shell\nversion: \"1.0\"\nimage: \"fournisseur/agent-sans-shell:1.0\"\ncommande: \"/usr/bin/python3 /app/agent.py\"\npermanent: non\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nlecture:   # dossiers que l'agent peut lire en plus (revue SOC)\n  - /etc/python3.11\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.etat: image sans shell (distroless) : Python lit sa configuration dans /etc/python3.11, déclaré en lecture\n",
   "opencode": "# Fiche de l'agent opencode — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/opencode.yaml, puis : sudo sage generer opencode\n# livraison: fichier  fichier: opencode-2.0.11.tar  empreinte: 14894f8228abb94ba47dc7b4859698f33d56c1a3a52fae93de67cc70fb5bd803\n\nagent: opencode\nversion: \"2.0.11\"\nimage: \"ghcr.io/anomalyco/opencode:2.0.11\"\ncommande: \"/usr/local/bin/opencode serve --hostname 0.0.0.0 --port 4096\"\npermanent: oui\ntravail: /app/data/travail   # dossier courant de l'agent\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nvariables:\n  HOME: \"/app/data\"\n  XDG_CONFIG_HOME: \"/app/data/config\"\n  XDG_DATA_HOME: \"/app/data/share\"\n  XDG_CACHE_HOME: \"/app/data/cache\"\n  XDG_STATE_HOME: \"/app/data/state\"\n  OPENCODE_DISABLE_MODELS_FETCH: \"true\"\n  OPENCODE_DISABLE_FREE_MODELS: \"1\"\n  OPENCODE_CONFIG: \"/etc/opencode/opencode.json\"\n\nsecrets:   # valeur créée ou saisie sur la VM, jamais ici\n  - variable: OPENCODE_PASSWORD\n    origine: generee\n    porte: basic\n    utilisateur: opencode\n\nfichiers:   # posés en lecture seule\n  - chemin: /etc/opencode/opencode.json\n    contenu: |\n      {\n        \"$schema\": \"https://opencode.ai/config.json\",\n        \"update\": \"disable\",\n        \"share\": \"disabled\",\n        \"model\": \"scaleway/mistral-small-3.2-24b-instruct-2506\",\n        \"enabled_providers\": [\n          \"scaleway\"\n        ],\n        \"providers\": {\n          \"scaleway\": {\n            \"name\": \"Scaleway (SAGE)\",\n            \"env\": [\n              \"SCALEWAY_API_KEY\"\n            ],\n            \"package\": \"@opencode/ai/providers/openai-compatible\",\n            \"settings\": {\n              \"baseURL\": \"{env:SCALEWAY_BASE_URL}/v1\"\n            },\n            \"models\": {\n              \"mistral-small-3.2-24b-instruct-2506\": {\n                \"name\": \"Mistral Small 3.2\"\n              }\n            }\n          }\n        }\n      }\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 4096   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /api/model    # lister les modèles\n      - GET /api/session    # lister les sessions\n      - POST /api/session    # créer une session\n      - POST /api/session/*/prompt    # envoyer un message\n      - GET /api/session/*/message    # lire les réponses\n\ncomportements:   # déclarés par le fournisseur\n  shell: oui\n  interface: oui\n  messagerie: non\n  navigateur: non\n  maj: non\n  conteneurs: non\n  root: non\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: le LLM de SAGE seulement. Son catalogue de modèles (models.opencode.ai) est refusé par le bac à sable : coupé par OPENCODE_DISABLE_MODELS_FETCH\n# q.modele: sans modèle configuré, il prend le modèle gratuit hébergé par son éditeur (refusé par le bac à sable) : modèle fixé sur Scaleway, seul fournisseur permis (enabled_providers)\n# q.llm: fichier /etc/opencode/opencode.json, désigné par OPENCODE_CONFIG (sans cette variable, opencode 2.0.11 ignore le fichier ; avec, ses modèles passent par le relais et le message part vers Scaleway) : fournisseur scaleway, baseURL {env:SCALEWAY_BASE_URL}/v1, clé lue dans SCALEWAY_API_KEY (jeton de remplacement)\n# q.ecoute: opencode serve --hostname 0.0.0.0 --port 4096 (opencode run tire un port au hasard : inutilisable dans le bac à sable)\n# q.routes: GET /api/model, GET et POST /api/session, POST /api/session/{id}/prompt (corps : {\"text\": \"…\"}), GET /api/session/{id}/message ; /api/info lit les interfaces réseau : non déclarée\n# q.motdepasse: OPENCODE_PASSWORD (Basic, utilisateur opencode) : créé par SAGE, ajouté par la porte d'entrée\n# q.etat: HOME et XDG_* rangés dans /app/data\n# q.coupures: \"update\": \"disable\" et \"share\": \"disabled\" dans opencode.json ; OPENCODE_DISABLE_MODELS_FETCH=true ; OPENCODE_DISABLE_FREE_MODELS=1 (masque les modèles gratuits de l’éditeur, sinon choisis par défaut)\n",
-  "openclaw": "# Fiche de l'agent openclaw — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/openclaw.yaml, puis : sudo sage generer openclaw\n# livraison: fichier  fichier: openclaw.tar  empreinte: \n\nagent: openclaw\nversion: \"a-fixer\"\nimage: \"openclaw:a-fixer\"\ncommande: \"openclaw gateway --port 18789 --bind lan\"\npermanent: oui\ntravail: /app/data/travail   # dossier courant de l'agent\n\nressources:\n  memoire: \"2g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nvariables:\n  HOME: \"/app/data\"\n  OPENCLAW_STATE_DIR: \"/app/data/openclaw\"\n  OPENCLAW_WORKSPACE_DIR: \"/app/data/travail\"\n\nsecrets:   # valeur créée ou saisie sur la VM, jamais ici\n  - variable: OPENCLAW_GATEWAY_TOKEN\n    origine: generee\n    porte: bearer\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 18789   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /v1/models    # lister les modèles\n      - POST /v1/chat/completions    # interroger l'agent (API compatible OpenAI)\n\ncomportements:   # déclarés par le fournisseur\n  shell: oui\n  interface: oui\n  messagerie: non\n  navigateur: non\n  conteneurs: non\n  root: non\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: EXEMPLE À PROUVER (doc OpenClaw) : LLM de SAGE seulement ; passerelles de messagerie non déclarées\n# q.llm: à régler dans openclaw.json : fournisseur compatible OpenAI, baseUrl = adresse du relais (SCALEWAY_BASE_URL) + /v1 — format à confirmer au premier essai\n# q.ecoute: passerelle sur le port 18789 (--port), --bind lan pour écouter hors de 127.0.0.1\n# q.motdepasse: OPENCLAW_GATEWAY_TOKEN (jeton Bearer) : créé par SAGE, ajouté par la porte d'entrée\n# q.etat: OPENCLAW_STATE_DIR et OPENCLAW_WORKSPACE_DIR rangés dans /app/data\n# q.coupures: ne jamais activer son bac à sable Docker (OPENCLAW_SANDBOX) : SAGE l'isole déjà\n",
-  "hermes": "# Fiche de l'agent hermes — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/hermes.yaml, puis : sudo sage generer hermes\n# livraison: fichier  fichier: hermes-agent.tar  empreinte: \n\nagent: hermes\nversion: \"a-fixer\"\nimage: \"nousresearch/hermes-agent:a-fixer\"\ncommande: \"hermes gateway\"\npermanent: oui\ntravail: /app/data/travail   # dossier courant de l'agent\n\nressources:\n  memoire: \"2g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nvariables:\n  HOME: \"/app/data\"\n  API_SERVER_ENABLED: \"true\"\n  API_SERVER_HOST: \"0.0.0.0\"\n  API_SERVER_PORT: \"8642\"\n  HERMES_INFERENCE_PROVIDER: \"custom\"\n  LLM_MODEL: \"mistral-small-3.2-24b-instruct-2506\"\n\nsecrets:   # valeur créée ou saisie sur la VM, jamais ici\n  - variable: API_SERVER_KEY\n    origine: generee\n    porte: bearer\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: OPENAI_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 8642   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /v1/models    # lister les modèles\n      - POST /v1/chat/completions    # interroger l'agent (API compatible OpenAI)\n\ncomportements:   # déclarés par le fournisseur\n  shell: oui\n  interface: oui\n  messagerie: non\n  navigateur: non\n  installe: non\n  conteneurs: non\n  root: oui\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: EXEMPLE À PROUVER (doc Hermes) : LLM de SAGE seulement ; messageries non déclarées\n# q.llm: Hermes lit OPENAI_BASE_URL et OPENAI_API_KEY (fournisseur custom) : OPENAI_BASE_URL doit valoir l'adresse du relais + /v1 — à régler au premier essai\n# q.ecoute: API compatible OpenAI sur 8642, activée par API_SERVER_ENABLED, ouverte par API_SERVER_HOST=0.0.0.0\n# q.motdepasse: API_SERVER_KEY (Bearer) : créé par SAGE, ajouté par la porte d'entrée\n# q.etat: la doc range tout dans /opt/data (volume) : à rediriger vers /app/data — variable exacte à confirmer\n# q.coupures: point d'entrée de l'image en root (s6) : lancer directement le programme hermes (chemin exact : docker inspect) ; installations à la volée coupées (security.allow_lazy_installs: false)\n",
-  "openhands": "# Fiche de l'agent openhands — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/openhands.yaml, puis : sudo sage generer openhands\n# livraison: fichier  fichier: openhands.tar  empreinte: \n\nagent: openhands\nversion: \"a-fixer\"\nimage: \"docker.all-hands.dev/all-hands-ai/openhands:a-fixer\"\ncommande: \"python -m openhands.core.main -f /app/data/travail/tache.md\"\npermanent: non\ntravail: /app/data/travail   # dossier courant de l'agent\n\nressources:\n  memoire: \"2g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nvariables:\n  HOME: \"/app/data\"\n  RUNTIME: \"process\"\n  LLM_MODEL: \"openai/mistral-small-3.2-24b-instruct-2506\"\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: LLM_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n\ncomportements:   # déclarés par le fournisseur\n  shell: oui\n  interface: non\n  messagerie: non\n  navigateur: non\n  conteneurs: non\n  root: non\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: EXEMPLE À PROUVER (doc OpenHands) : LLM de SAGE seulement\n# q.llm: OpenHands lit LLM_MODEL, LLM_API_KEY et LLM_BASE_URL : LLM_BASE_URL doit valoir l'adresse du relais + /v1 — à régler au premier essai\n# q.coupures: RUNTIME=process : il exécute ses outils dans le bac à sable au lieu de lancer des conteneurs (jamais de socket Docker) ; option de la tâche (-f) à confirmer\n",
-  "aider": "# Fiche de l'agent aider — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/aider.yaml, puis : sudo sage generer aider\n# livraison: fichier  fichier: aider.tar  empreinte: \n\nagent: aider\nversion: \"a-fixer\"\nimage: \"paulgauthier/aider:a-fixer\"\ncommande: \"aider --model openai/mistral-small-3.2-24b-instruct-2506 --yes-always --no-auto-commits --no-check-update --analytics-disable --message-file /app/data/travail/tache.md\"\npermanent: non\ntravail: /app/data/travail   # dossier courant de l'agent\n\nressources:\n  memoire: \"1g\"\n  cpu: \"1\"\n  processus: \"128\"\n  tmp: \"256m\"\n\nvariables:\n  HOME: \"/app/data\"\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: OPENAI_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n\ncomportements:   # déclarés par le fournisseur\n  shell: oui\n  interface: non\n  messagerie: non\n  navigateur: non\n  maj: non\n  telemetrie: non\n  conteneurs: non\n  root: non\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: EXEMPLE À PROUVER (doc Aider) : LLM de SAGE seulement\n# q.llm: Aider lit OPENAI_API_KEY et OPENAI_API_BASE : OPENAI_API_BASE doit valoir l'adresse du relais + /v1 — à régler au premier essai\n# q.coupures: --no-check-update et --analytics-disable dans la commande ; la tâche est lue dans /app/data/travail/tache.md\n",
   "agent-chat": "# Fiche de l'agent agent-chat — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-chat.yaml, puis : sudo sage generer agent-chat\n# livraison: fichier  fichier: agent-chat-1.1.tar  empreinte: \n\nagent: agent-chat\nversion: \"1.1\"\nimage: \"sage-demo/agent-chat:1.1\"\ncommande: \"/usr/local/bin/python3 /app/agent.py\"\npermanent: oui\n\nressources:\n  memoire: \"256m\"\n  cpu: \"1\"\n  processus: \"64\"\n  tmp: \"64m\"\n\nflux:\n  - nom: mistral\n    vers: https://api.mistral.ai\n    authentification: cle-api\n    variable: MISTRAL_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 8080   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /api/sante    # vérifier que l'agent répond\n      - POST /api/message    # envoyer un message, recevoir la réponse de Mistral\n\ncomportements:   # déclarés par le fournisseur\n  shell: non\n  interface: oui\n  messagerie: non\n  navigateur: non\n  installe: non\n  maj: non\n  telemetrie: non\n  conteneurs: non\n  root: non\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: l'API Mistral seulement (api.mistral.ai), par le relais de SAGE\n# q.modele: mistral-small-latest, fixé dans le script (variable MODELE)\n# q.llm: MISTRAL_BASE_URL (relais de nono) + /v1/chat/completions, jeton de remplacement dans MISTRAL_API_KEY\n# q.ecoute: 0.0.0.0, port 8080 (fixe)\n# q.routes: GET /api/sante ; POST /api/message, corps {\"message\": \"…\"}, réponse {\"reponse\": \"…\", \"modele\": \"…\"}\n# q.motdepasse: aucun : seule la clé d'accès SAGE, vérifiée par la porte\n# q.etat: aucun : n'écrit rien\n# q.coupures: rien à couper : script sans dépendance, dans l’image (python:3.12-slim + /app/agent.py, voir agent-chat/Dockerfile)\n"
 };
 const EXEMPLES = [
-  { groupe: "Pour commencer", liste: [{ k: "vierge", libelle: "Fiche vierge (flux Scaleway seul)" },
-    { k: "agent-chat", libelle: "Démonstration : discuter avec Mistral à travers le bac à sable (agent-chat)" }] },
-  { groupe: "Prouvés sur la VM", liste: [
-    { k: "agent-test", libelle: "Tâche simple qui appelle le LLM (agent-test)" },
-    { k: "agent-interroge", libelle: "Service interrogé par la porte d'entrée (agent-interroge)" },
-    { k: "agent-deux-api", libelle: "Deux API avec chacune sa clé, Scaleway + Mistral" },
-    { k: "agent-sans-shell", libelle: "Image sans shell qui lit un dossier système" },
-    { k: "opencode", libelle: "Agent de code interrogé, avec configuration et mot de passe (opencode 2.0.11), prouvé sur une VM de test" }
-  ] },
-  { groupe: "D'après la doc de l'éditeur — à prouver sur la VM", liste: [
-    { k: "openclaw", libelle: "OpenClaw — passerelle interrogée, jeton Bearer" },
-    { k: "hermes", libelle: "Hermes (Nous Research) — API compatible OpenAI, clé Bearer" },
-    { k: "openhands", libelle: "OpenHands — tâche de code, exécution dans le bac à sable" },
-    { k: "aider", libelle: "Aider — tâche de code en ligne de commande" }
-  ] }
+  { k: "vierge", libelle: "Fiche vierge" },
+  { k: "agent-chat", libelle: "Démonstration : discuter avec Mistral à travers le bac à sable" },
+  { k: "agent-test", libelle: "Tâche simple qui appelle un service d'IA" },
+  { k: "agent-interroge", libelle: "Service interrogé par la porte d'entrée" },
+  { k: "opencode", libelle: "Agent de code interrogé (opencode 2.0.11)" }
 ];
 
 // La fiche en cours → CSV au format du gabarit (pour l'envoyer pré-rempli au fournisseur).
@@ -1330,7 +1323,9 @@ function exporterCSV(etat) {
   ligne("partie", "question", "réponse, en clair", "question");
   for (const x of QUESTIONS) ligne("question", x.k, (etat.reponses || {})[x.k] || "", x.q);
   ligne("partie", "type", "destination", "port", "authentification", "nom court", "variable de la clé");
-  for (const f of etat.flux || []) ligne("flux", f.type, f.destination || "", f.port || "", f.auth || "", f.nom || "", f.variable || "");
+  for (const f of etat.flux || []) {
+    ligne("flux", f.type, f.destination || "", f.port || "", f.auth || "", f.nom || "", f.variable || "");
+  }
   ligne("partie", "nom court du flux", "action en clair", "méthode", "chemin");
   for (const x of etat.actions || []) {
     const f = (etat.flux || []).find(y => String(y.id) === String(x.flux));
@@ -1398,6 +1393,10 @@ function importerCSV(texte) {
       if (!COMPORTEMENTS.some(c => c.k === k)) remarques.push(`ligne ${n + 1} : comportement inconnu « ${l[1]} »`);
       else if (rep && !["oui", "non"].includes(rep)) remarques.push(`ligne ${n + 1} : répondre oui ou non (« ${l[2]} »)`);
       else if (rep) comportements[k] = rep;
+    } else if (partie === "flux" && (l[1] || "").toLowerCase() === "base") {
+      remarques.push(`ligne ${n + 1} : base de données « ${l[5] || "?"} » ignorée : ${REFUS_BASE}`);
+    } else if (["objet", "ecriture", "procedure", "espace"].includes(partie)) {
+      // détail d'une base de données (ancien gabarit) : ignoré avec elle
     } else if (partie === "flux") {
       flux.push({ id: ++id, type: l[1] || "api-cle", destination: l[2] || "", port: l[3] || "", auth: l[4] || "aucune", nom: l[5] || "", variable: l[6] || "" });
     } else if (partie === "action") {
@@ -1434,12 +1433,12 @@ function ouvrirFiche(texte) {
   const valeur = (v) => { v = v.replace(/\s+#.*$/, "").trim(); return v.replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1"); };
   // Valeur entre guillemets : le # qu'elle contient n'est pas un commentaire
   const valeurQ = (v) => { const m = /^\s*"([^"]*)"/.exec(v) || /^\s*'([^']*)'/.exec(v); return m ? m[1] : valeur(v); };
-  let id = 0, section = "", fluxCourant = null, dansActions = false, secretCourant = null, fichierCourant = null;
+  let id = 0, section = "", fluxCourant = null, dansActions = false, dansObjets = false, secretCourant = null, fichierCourant = null;
   let bloc = null;   // contenu « | » d'un fichier : { cible, indent, lignes }
   const finirBloc = () => {
     if (!bloc) return;
     while (bloc.lignes.length && !bloc.lignes[bloc.lignes.length - 1].trim()) bloc.lignes.pop();
-    bloc.cible.contenu = bloc.lignes.join("\n") + (bloc.lignes.length ? "\n" : "");
+    bloc.cible[bloc.cle || "contenu"] = bloc.lignes.join("\n") + (bloc.lignes.length ? "\n" : "");
     bloc = null;
   };
   for (const brute of String(texte).replace(/^﻿/, "").split(/\r?\n/)) {
@@ -1488,13 +1487,25 @@ function ouvrirFiche(texte) {
       bloc = { cible: fichierCourant, min: ind, indent: null, lignes: [] };
     } else if (section === "flux" && (m = /^-\s*nom:\s*(.*)$/.exec(l))) {
       fluxCourant = { id: ++id, type: "api-cle", destination: "", port: "443", auth: "aucune", nom: valeur(m[1]), variable: "" };
-      flux.push(fluxCourant); dansActions = false;
+      flux.push(fluxCourant); dansActions = false; dansObjets = false;
     } else if (fluxCourant && /^actions:\s*(#.*)?$/.test(l)) {
-      dansActions = true;
+      dansActions = true; dansObjets = false;
+    } else if (fluxCourant && (m = /^(objets|ecriture|procedures):\s*(#.*)?$/.exec(l))) {   // champs d'une base (fiche ancienne) : lus pour être écartés avec la consigne
+      dansObjets = m[1]; dansActions = false; fluxCourant[m[1]] = "";
+    } else if (fluxCourant && dansObjets && (m = /^-\s*(.+)$/.exec(l))) {
+      fluxCourant[dansObjets] += (fluxCourant[dansObjets] ? "\n" : "") + valeur(m[1]);
+    } else if (fluxCourant && /^certificat:\s*\|[-+]?\s*(#.*)?$/.test(l)) {
+      dansObjets = false; bloc = { cible: fluxCourant, cle: "certificat", min: ind, indent: null, lignes: [] };
+    } else if (fluxCourant && (m = /^(base|port|nom_base|compte|acces|tls|hebergee|espace|memoire):\s*(.*)$/.exec(l))) {
+      const v = valeur(m[2]); dansObjets = false; dansActions = false;
+      if (m[1] === "base") { fluxCourant.type = "base"; fluxCourant.moteur = v; fluxCourant.auth = "mot-de-passe"; }
+      else if (m[1] === "nom_base") fluxCourant.base = v;
+      else if (m[1] === "hebergee") fluxCourant.ou = v;
+      else fluxCourant[m[1]] = v;
     } else if (fluxCourant && dansActions && (m = /^-\s*(GET|POST|PUT|PATCH|DELETE)\s+(\S+)(?:\s*#\s*(.*))?$/.exec(l))) {
       actions.push({ id: ++id, flux: fluxCourant.id, methode: m[1], chemin: m[2], description: (m[3] || "").trim() });
     } else if (fluxCourant && (m = /^(vers|authentification|variable|entrant):\s*(.*)$/.exec(l))) {
-      const v = valeur(m[2]);
+      const v = valeur(m[2]); dansObjets = false;
       if (m[1] === "entrant") { fluxCourant.type = "entrant"; fluxCourant.port = v; }
       else if (m[1] === "vers") fluxCourant.destination = v;
       else if (m[1] === "authentification") fluxCourant.auth = v;
@@ -1503,6 +1514,10 @@ function ouvrirFiche(texte) {
     } else remarques.push(`ligne non comprise : ${l}`);
   }
   finirBloc();
+  for (const x of flux.filter(y => y.type === "base")) {
+    remarques.push(`flux « ${x.nom || "?"} » : base de données ignorée : ${REFUS_BASE}`);
+    flux.splice(flux.indexOf(x), 1);
+  }
   if (!("livraison" in agent)) agent.livraison = "registre";
   return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements, reponses, remarques };
 }
@@ -1542,6 +1557,7 @@ function depuisDockerRun(texte) {
                       remarques: ["commande « docker run … » attendue (copiée de la documentation de l'agent)"] };
   i++;
   let ep = null, image = null, detache = false, redemarre = null, rangerEtat = false, ports = [];
+  const cles = [];   // variables de clé d'API vues dans la commande
   const valeurDe = (opt, k) => { const eg = opt.indexOf("="); if (opt.startsWith("--") && eg > 0) return [opt.slice(eg + 1), k];
                                  return [mots[k + 1], k + 1]; };
   while (i < mots.length) {
@@ -1564,11 +1580,7 @@ function depuisDockerRun(texte) {
         const eg = v.indexOf("="), n = eg >= 0 ? v.slice(0, eg) : v, val = eg >= 0 ? v.slice(eg + 1) : "";
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n)) { remarques.push(`variable « ${v} » illisible : ignorée`); break; }
         if (VAR_RESERVEES.includes(n) || /^NONO_/.test(n)) { remarques.push(`${n} : réglage du bac à sable, fixé par SAGE — ignoré`); break; }
-        if (/(^|_)(API_?KEY|ACCESS_KEY)$/i.test(n)) {
-          remarques.push(`${n} : clé vers un service extérieur. Elle se déclare comme flux (variable de la clé), jamais dans la fiche ; ` +
-            `dans SAGE le LLM est Scaleway (flux pré-rempli) : mettre ${n} comme variable du flux si l'agent lit sa clé à cet endroit`);
-          break;
-        }
+        if (/(^|_)(API_?KEY|ACCESS_KEY)$/i.test(n) || Object.values(FLUX_CONNUS).some(c => c.flux.variable === n)) { if (!cles.includes(n)) cles.push(n); break; }   // → un flux sortant par clé
         if (NOM_SECRET.test(n)) {
           secrets.push({ id: 0, variable: n.toUpperCase(), origine: "generee", porte: "aucune", utilisateur: "" });
           remarques.push(`${n} : secret — seul son nom est repris, la valeur de la doc n'est qu'un exemple : SAGE en crée une sur la VM ` +
@@ -1625,11 +1637,12 @@ function depuisDockerRun(texte) {
   const avecTag = /^(.*?)(?::([^\/:@]+))?(@sha256:[0-9a-f]{64})?$/.exec(image);
   agent.image = image;
   if (avecTag && avecTag[2] && avecTag[2] !== "latest") agent.version = avecTag[2].replace(/^v(?=[0-9])/, "");
-  else remarques.push("image sans version (ou « latest ») : demander au fournisseur une version précise, livrée en .tar avec son empreinte");
+  else remarques.push("image sans version (ou « latest ») : demander au fournisseur une version précise");
   if (!agent.agent) agent.agent = nettoyerNom((avecTag ? avecTag[1] : image).split("/").pop());
-  agent.livraison = "fichier";
-  agent.fichier = `${agent.agent}-${agent.version || "version"}.tar`;
-  remarques.push(`livraison : le fournisseur donne ${agent.fichier} (docker save, ou podman save --format docker-archive) et son empreinte SHA-256, par un autre canal`);
+  // docker run télécharge l'image depuis un registre : c'est le cas le plus simple pour un essai
+  agent.livraison = "registre";
+  remarques.push(`livraison : l'image vient d'un registre (docker run la télécharge) : en test, la VM la télécharge elle-même. ` +
+    `En production : la demander figée par son empreinte (${image.split("@")[0]}@sha256:…) ou en fichier .tar avec son empreinte (Configuration > Livraison de l'image)`);
   // Commande : SAGE remplace le point d'entrée, il faut donc le programme ET ses arguments
   if (ep) agent.commande = [ep].concat(args).join(" ");
   else if (args.length) {
@@ -1640,12 +1653,26 @@ function depuisDockerRun(texte) {
   } else remarques.push(`commande à compléter : docker inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' ${image}`);
   if (agent.commande && /(^|\s)(--host(name)?|--bind|-H)[ =](127\.0\.0\.1|localhost|loopback)(\s|$)/.test(agent.commande))
     remarques.push("l'agent écoute sur 127.0.0.1 : il doit écouter sur 0.0.0.0 pour que la porte d'entrée le joigne");
-  // Flux : le LLM de SAGE (Scaleway) toujours ; un entrant si un port est publié
-  const llm = FLUX_CONNUS.scaleway;
-  flux.push(Object.assign({ id: 1 }, llm.flux));
-  for (const a of llm.actions) actions.push(Object.assign({ id: 0, flux: 1 }, a));
+  // Flux : aucun service imposé. Chaque clé d'API de la commande devient un flux sortant : complet s'il est dans les
+  // flux connus (même variable), sinon à compléter (adresse et actions : à demander au fournisseur). Un entrant si un port est publié.
+  for (const n of cles) {
+    const id = flux.length + 1;
+    const connu = Object.values(FLUX_CONNUS).find(c => c.flux.variable === n);
+    if (connu) {
+      flux.push(Object.assign({ id }, connu.flux));
+      for (const a of connu.actions) actions.push(Object.assign({ id: 0, flux: id }, a));
+      remarques.push(`${n} : clé d'API → flux « ${connu.flux.nom} » (flux connu), la valeur de la commande n'est pas reprise : la vraie clé se dépose sur la VM`);
+    } else {
+      let nom = n.toLowerCase().replace(/_?(api_?key|access_key)$/, "").replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "").slice(0, 31) || "service";
+      while (flux.some(x => x.nom === nom)) nom += "_2";
+      flux.push({ id, type: "api-cle", destination: "", port: "443", auth: "cle-api", nom, variable: n });
+      remarques.push(`${n} : clé d'API → flux sortant « ${nom} » créé : compléter l'adresse du service et les actions permises (à demander au fournisseur) ; ` +
+        `la valeur de la commande n'est pas reprise : la vraie clé se dépose sur la VM`);
+    }
+  }
+  if (!cles.length) remarques.push("aucune clé d'API dans la commande : déclarer le service qu'appelle l'agent (adresse, variable de la clé), à demander au fournisseur");
   if (ports.length) {
-    flux.push({ id: 2, type: "entrant", destination: "", port: ports[0], auth: "cle-api", nom: "utilisateurs", variable: "" });
+    flux.push({ id: flux.length + 1, type: "entrant", destination: "", port: ports[0], auth: "cle-api", nom: "utilisateurs", variable: "" });
     comportements.interface = "oui";
     remarques.push(`port ${ports[0]} : flux entrant créé — y déclarer les routes que les clients appellent (méthode + chemin)`);
     if (ports.length > 1) remarques.push(`ports ${ports.slice(1).join(", ")} : un seul flux entrant par agent — garder celui de l'API`);
@@ -1668,7 +1695,7 @@ const QUESTIONS = [
   { k: "destinations", q: "Quelles adresses Internet votre agent appelle-t-il ?",
     aide: "Le LLM, mais aussi : catalogue de modèles, mises à jour, télémétrie, extensions. Tout ce qui n'est pas déclaré sera refusé." },
   { k: "modele", q: "Si aucun modèle n'est configuré, lequel utilise-t-il ?",
-    aide: "Ex. opencode prend le modèle hébergé par son éditeur : il faut fixer le modèle (Scaleway) dans sa configuration." },
+    aide: "Ex. opencode prend le modèle hébergé par son éditeur : il faut fixer dans sa configuration le modèle du service déclaré dans la fiche." },
   { k: "llm", q: "Comment lui donner l'adresse et la clé d'un LLM compatible OpenAI ?",
     aide: "Variable ou fichier de configuration. SAGE lui donne <NOM>_BASE_URL (relais de nono) et un jeton de remplacement." },
   { k: "ecoute", q: "Sur quelle adresse et quel port écoute-t-il ? Comment les fixer ?",
@@ -1680,7 +1707,9 @@ const QUESTIONS = [
   { k: "etat", q: "Où écrit-il ses fichiers (réglages, cache, base, journaux) ?",
     aide: "Dans le bac à sable, seul /app/data est inscriptible : variables HOME, XDG_* ou option de l'agent." },
   { k: "coupures", q: "Comment couper ses mises à jour, sa télémétrie et ses téléchargements ?",
-    aide: "Variables ou réglages à mettre dans la fiche : tout doit déjà être dans l'image." }
+    aide: "Variables ou réglages à mettre dans la fiche : tout doit déjà être dans l'image." },
+  { k: "bases", q: "A-t-il besoin des données d'une base ? Par quelle API (service web) ?",
+    aide: "SAGE ne se connecte jamais directement à une base : l'agent passe par l'API de l'application qui détient les données (adresse HTTPS, clé, appels permis), déclarée comme un flux sortant."}
 ];
 
 
@@ -1763,7 +1792,7 @@ function equivalentTechnique(etat) {
   return L.join("\n") + "\n";
 }
 
-if (typeof module !== "undefined") module.exports = { EXEMPLES, depuisDockerRun, decouperCommande, QUESTIONS, equivalentTechnique, PROFILS, exporterCSV, verifierCommande, verifierVariable, verifierSecret, verifierFichier, verifierComportement, capaciteVM, COMPORTEMENTS, KIT_LIT, connusVersCSV, csvVersConnus, entreeConnue, libelleConnu, verifierEntrant, verifierLecture, GABARIT_CSV, lireCSV, importerCSV, ouvrirFiche, commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V, hoteDe };
+if (typeof module !== "undefined") module.exports = { EXEMPLES, depuisDockerRun, decouperCommande, QUESTIONS, equivalentTechnique, PROFILS, exporterCSV, verifierCommande, verifierVariable, verifierSecret, verifierFichier, verifierComportement, capaciteVM, COMPORTEMENTS, KIT_LIT, connusVersCSV, csvVersConnus, entreeConnue, libelleConnu, verifierEntrant, verifierLecture, GABARIT_CSV, lireCSV, importerCSV, ouvrirFiche, commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V, hoteDe, REFUS_BASE };
 
 // ======================================================================= INTERFACE
 if (typeof document !== "undefined") (function () {
@@ -1838,7 +1867,7 @@ if (typeof document !== "undefined") (function () {
     { k: "destination", titre: "Destination", mono: true, placeholder: "https://api.exemple.fr" },
     { k: "port", titre: "Port", placeholder: "443" },
     { k: "auth", titre: "Authentification", type: "select", options: [["cle-api", "clé d'API"], ["aucune", "aucune"], ["autre", "autre (OAuth…)"]] },
-    { k: "nom", titre: "Nom court", mono: true, placeholder: "scaleway" },
+    { k: "nom", titre: "Nom court", mono: true, placeholder: "ex. mistral" },
     { k: "variable", titre: "Variable de la clé", mono: true, placeholder: "SCALEWAY_API_KEY" }
   ];
   const COL_ACTION = [
@@ -1849,7 +1878,7 @@ if (typeof document !== "undefined") (function () {
   function dessinerFlux() {
     const boite = $("flux");
     boite.innerHTML = "";
-    if (!etat.flux.length) { boite.innerHTML = `<p class="vide">Aucun flux : ajoutez au moins le LLM (« Ajouter un flux connu »).</p>`; return; }
+    if (!etat.flux.length) { boite.innerHTML = `<p class="vide">Aucun flux : déclarez au moins le service qu'appelle l'agent (« Ajouter un flux », ou « Ajouter un flux connu »).</p>`; return; }
     // une action sans flux connu est rattachée au premier flux (cas d'un import incomplet)
     for (const a of etat.actions) if (!etat.flux.some(f => String(f.id) === String(a.flux))) a.flux = etat.flux[0].id;
     boite.insertAdjacentHTML("beforeend", `<div class="entetes g-flux tete-flux" style="padding:0 11px">${COL_FLUX.map(c => `<span>${c.titre}</span>`).join("")}<span></span></div>`);
@@ -1868,7 +1897,10 @@ if (typeof document !== "undefined") (function () {
         <div class="pied-flux"><button type="button" class="b leger ajout-action">+ Ajouter une action</button><button type="button" class="b leger garder" title="Garder ce flux et ses actions dans la liste des flux connus">Garder dans les flux connus</button></div>`;
       bloc.querySelectorAll(".g-flux [data-k]").forEach(el => {
         brancher(el, f);
-        if (el.dataset.k === "type") el.addEventListener("change", () => { if (f.type === "entrant") { f.destination = ""; f.variable = ""; } dessinerFlux(); rafraichir(); });
+        if (el.dataset.k === "type") el.addEventListener("change", () => {
+          if (f.type === "entrant") { f.destination = ""; f.variable = ""; }
+          dessinerFlux(); rafraichir();
+        });
       });
       bloc.querySelector(".g-flux .retirer").addEventListener("click", () => {
         etat.flux.splice(etat.flux.indexOf(f), 1);
@@ -2158,7 +2190,7 @@ if (typeof document !== "undefined") (function () {
       () => { $("o-yaml").click(); const rg = document.createRange(); rg.selectNodeContents($("yaml")); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); });
   });
   $("telecharger").addEventListener("click", () => telechargerTexte((etat.agent.agent || "agent") + ".yaml", $("yaml").textContent, "text/yaml;charset=utf-8"));
-  $("vider").addEventListener("click", () => { vider(); ajouterConnu("scaleway"); toutDessiner(); rafraichir(); dire("Fiche vierge : seul le flux Scaleway est pré-rempli."); aller(1); });
+  $("vider").addEventListener("click", () => { vider(); toutDessiner(); rafraichir(); dire("Fiche vierge."); aller(1); });
   $("f-import").addEventListener("change", () => {
     const f = $("f-import").files[0]; if (!f) return;
     if (/\.ya?ml$/i.test(f.name)) lireFichier($("f-import"), ouvrirFiche, "Fiche");
@@ -2185,13 +2217,12 @@ if (typeof document !== "undefined") (function () {
     $("suite-docker").classList.remove("cache");
   });
   const menu = $("menu-exemples");
-  menu.innerHTML = '<option value="">Partir d\'un exemple…</option>' + EXEMPLES.map(g =>
-    `<optgroup label="${echap(g.groupe)}">${g.liste.map(e => `<option value="${e.k}">${echap(e.libelle)}</option>`).join("")}</optgroup>`).join("");
+  menu.innerHTML = '<option value="">Partir d\'un exemple…</option>' + EXEMPLES.map(e => `<option value="${e.k}">${echap(e.libelle)}</option>`).join("");
   menu.addEventListener("change", () => {
     const k = menu.value; menu.value = "";
     if (!k) return;
     if (k === "vierge") { $("vider").click(); return; }
-    const e = EXEMPLES.flatMap(g => g.liste).find(x => x.k === k);
+    const e = EXEMPLES.find(x => x.k === k);
     charger(ouvrirFiche(PROFILS[k]), `Exemple « ${e ? e.libelle : k} »`);
   });
 
@@ -2224,7 +2255,6 @@ if (typeof document !== "undefined") (function () {
 
   // ---------------------------------------------------------------- Démarrage
   majConnus();
-  ajouterConnu("scaleway");
   toutDessiner();
   rafraichir();
   aller(0);

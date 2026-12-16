@@ -42,6 +42,13 @@ verifier("secret en plus", lambda d: d["secrets"].append({"variable": "AUTRE_SEC
 verifier("comportement non → oui", lambda d: d["comportements"].update(messagerie="oui"), 1)
 verifier("comportement oui → non", lambda d: d["comportements"].update(shell="non"), 0, 1)
 verifier("lecture en plus", lambda d: d.update(lecture=["/etc/python3"]), 1)
+
+# Une base de données dans la fiche : refusée, avec la consigne de déclarer l'API de l'application
+d = copy.deepcopy(base)
+d["flux"].append({"nom": "compta", "base": "postgresql", "vers": "compta.etablissement.test", "objets": ["public.a"]})
+if not any("SAGE ne se connecte pas directement à une base" in x and "API" in x for x in fiche.verifier(d)):
+    echecs += 1
+    print("   ÉCHEC refus attendu : base de données dans la fiche")
 if echecs:
     sys.exit(1)
-print("   comparaison des fiches : 21 cas OK")
+print("   comparaison des fiches : 21 cas OK ; base de données refusée OK")

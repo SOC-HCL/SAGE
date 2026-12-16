@@ -370,7 +370,7 @@ entete_vers_agent() {
 # de travail) → genere/compose-agent.yml, ajouté aux fichiers compose. Absent si la fiche n'en déclare pas.
 rendre_compose_agent() {
   local f="$GENERE/compose-agent.yml"
-  if [ -z "${AGENT_FICHIERS:-}" ] && [ -z "${AGENT_TRAVAIL:-}" ]; then rm -f "$f"; return 0; fi
+  if [ -z "${AGENT_FICHIERS:-}" ] && [ -z "${AGENT_TRAVAIL:-}" ] ; then rm -f "$f"; return 0; fi
   {
     echo "# GÉNÉRÉ par le kit depuis la fiche de $APP_NOM — NE PAS MODIFIER À LA MAIN"
     echo "services:"

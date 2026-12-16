@@ -22,8 +22,9 @@ N'importe quel agent ou application d'IA, quelle que soit sa technologie, du mom
 ## Installer (VM neuve) ou mettre à jour
 
 ```bash
-# Depuis le PC : copier le zip sur la VM (scp), puis sur la VM :
-sudo apt-get install -y unzip                      # une seule fois
+# Depuis le PC Windows : glisser sage.zip sur outils/envoyer-sur-la-vm.bat (clé SSH ou mot de passe),
+# ou à la main : scp [-i <clé SSH>] sage.zip <compte>@<VM>:~ ; puis sur la VM :
+sudo apt-get update && sudo apt-get install -y unzip   # une seule fois
 sudo rm -rf /opt/sage.ancien
 [ -d /opt/sage ] && sudo mv /opt/sage /opt/sage.ancien  # mise à jour : garder l'ancien kit
 sudo unzip -q ~/sage.zip -d /opt && rm ~/sage.zip
@@ -128,10 +129,9 @@ C'est la méthode suivie pour opencode, valable pour tout agent :
    déclarer ce qui est légitime (revue SOC), redéployer.
 7. **Garder** la fiche finale : elle sert d'exemple au prochain agent du même genre (`page/exemples/`).
 
-Les exemples de la page (`page/exemples/`) : prouvés sur la VM — tâche simple (agent-test), service interrogé
-(agent-interroge), deux API (agent-deux-api), image sans shell (agent-sans-shell), agent de code interrogé (opencode) ;
-d'après la documentation de l'éditeur, **à prouver** — OpenClaw, Hermes, OpenHands, Aider (image, commande et adresse du
-LLM à confirmer au premier essai ; ce qu'il reste à vérifier est écrit dans les réponses du questionnaire, en fin de fiche).
+Les exemples du menu de la page, tous prouvés sur une VM SAGE : démonstration avec Mistral (agent-chat), tâche simple
+(agent-test), service interrogé (agent-interroge), agent de code interrogé (opencode). `page/exemples/` garde aussi
+deux fiches de test du kit : deux API (agent-deux-api) et image sans shell (agent-sans-shell).
 
 Point à vérifier au premier de ces agents : l'agent reçoit l'adresse du relais de nono dans `<NOM>_BASE_URL`. Un agent qui
 se règle par un fichier compose lui-même l'adresse (opencode : `{env:SCALEWAY_BASE_URL}/v1`) ; un agent qui ne lit
@@ -179,6 +179,26 @@ sudo docker ps                                # les conteneurs qui tournent : ba
 sudo docker logs sage-porte                   # tous les appels reçus par la porte
 ```
 
+## Et les bases de données ?
+
+SAGE ne connecte jamais un agent directement à une base de données. Un agent qui a besoin de ces données passe par
+l'**API** (le service web HTTPS) de l'application qui les détient, déclarée comme n'importe quel flux sortant : son
+adresse, une clé réservée à l'agent (déposée avec `sudo sage cle`, jamais visible par l'agent) et les appels permis,
+un par un. Une fiche qui déclare une base (`base:`) est refusée, avec cette consigne ; dans la page, l'API se déclare
+avec « Ajouter un flux ».
+
+```yaml
+  - nom: rh
+    vers: https://rh.etablissement.local
+    authentification: cle-api
+    variable: RH_API_KEY
+    actions:
+      - GET /api/v1/dossiers/*
+```
+
+Pourquoi : rien de plus à exploiter ni à maintenir sur la VM (ni relais, ni base, ni sauvegarde), et c'est l'équipe
+de l'application qui garde la main sur ce que la clé permet ; SAGE, lui, filtre chaque appel et le trace.
+
 ## Les actions (détail : `sudo sage aide <action>`)
 
 ```
@@ -190,17 +210,18 @@ sudo sage installer [test|prod]      réglages, Docker, isolation, rotation des 
 TENIR LA VM À JOUR
 sudo sage versions                   ce qui est installé et ce qui est disponible (ne modifie rien)
 sudo sage maj [--sans-systeme] [--sans-nono] [--sans-porte]
-                                    Debian, Docker, nono, nginx de la porte ; reconstruire et contrôler
-                                    tous les bacs à sable ; retour aux versions précédentes si un bac à sable ou la porte ne tient plus
+                                    Debian, Docker, nono, nginx de la porte ; reconstruire et contrôler tous les bacs à sable ;
+                                    retour aux versions précédentes si un bac à sable ou la porte ne tient plus
 
 GÉRER LES APPLIS
 sudo sage ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
                                     tout en une commande : image, fiche, generer, clés, deployer, controler
 sudo sage generer <appli>            fabriquer les réglages <appli>.env à partir de la fiche <appli>.yaml
-sudo sage cle <appli> [flux]         déposer ou changer les clés d'API, une par flux (saisie masquée)
+sudo sage cle <appli> [flux]         déposer ou changer les clés d'API (une par flux) : saisie masquée
 sudo sage secret <appli> [VAR] [--nouveau|--afficher]
                                     les secrets propres à l'agent (son mot de passe…)
-sudo sage deployer [appli…]          construire, pare-feu, lancer (30, 40, 50 ; 60 = la porte) — sans nom : toutes
+sudo sage deployer [appli…]          construire, pare-feu, lancer (30, 40, 50 ; 60 = la porte)
+                                    — sans nom : toutes
 sudo sage lancer <appli>             lancer une fois un agent « à la demande » et voir ce qu'il affiche
 sudo sage demarrer|arreter <appli>   démarrer / arrêter une appli (rien n'est supprimé)
 sudo sage retirer <appli>            retirer une appli (garde fiche, clés, données, journaux)
@@ -230,7 +251,7 @@ Chaque appli a un **conteneur jumeau** (`controle`) qui reçoit exactement ses p
 `x-protections` du `docker-compose.yml`), son profil nono, son réseau et son pare-feu, mais qui a
 son propre bac à sable et son propre dossier (`/var/lib/sage/<appli>/controle`). L'agent
 malveillant y attaque le bac à sable (fichiers, réseau, secrets, évasion, ressources) : 74 lignes,
-dont celles sur la seconde API et sur la porte d'entrée quand l'agent en a. Pour un agent interrogé,
+dont celles sur la seconde API et la porte d'entrée quand l'agent en a. Pour un agent interrogé,
 le contrôle essaie aussi la porte depuis la VM (sans clé, mauvaise clé, chemin et méthode non déclarés). L'appli n'est ni modifiée ni gênée.
 
 ## Mode test / mode prod (`MODE` dans `/etc/sage/sage.conf`)

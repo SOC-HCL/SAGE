@@ -31,6 +31,7 @@ question;routes;;Quelles routes de son API un client appelle-t-il (méthode + ch
 question;motdepasse;;Son interface exige-t-elle un mot de passe ou un jeton ? Par quelle variable ?
 question;etat;;Où écrit-il ses fichiers (réglages, cache, base, journaux) ? Comment changer ce dossier ?
 question;coupures;;Comment couper ses mises à jour, sa télémétrie et ses téléchargements ?
+question;bases;;A-t-il besoin des données d'une base ? Si oui : l'application qui la détient a-t-elle une API (service web) ? Quels appels fait-il (méthode + chemin) ? (SAGE ne se connecte jamais directement à une base)
 partie;question;réponse (oui ou non);question
 comportement;shell;;Exécute-t-il des commandes (shell, scripts, programmes) ?
 comportement;interface;;A-t-il une interface web ou une API à interroger ? (si oui : ligne flux entrant)
@@ -42,9 +43,7 @@ comportement;telemetrie;;Envoie-t-il de la télémétrie ou des statistiques ?
 comportement;conteneurs;;Lance-t-il des conteneurs (Docker, Podman) ou utilise-t-il le socket Docker ?
 comportement;root;;Démarre-t-il d'habitude en root (s6, gosu, chown…) ?
 partie;type;destination;port;authentification;nom court;variable de la clé
-flux;api-cle;https://api.scaleway.ai;443;cle-api;scaleway;SCALEWAY_API_KEY
-# Une ligne par connexion. Le LLM de SAGE (Scaleway) est déjà là. Types : api-cle (HTTPS sortant avec clé), entrant (on interroge l'agent), base, agent, autre.
+# Une ligne par connexion. Ex. flux;api-cle;https://api.exemple.com;443;cle-api;exemple;EXEMPLE_API_KEY   Types : api-cle (HTTPS sortant avec clé), entrant (on interroge l'agent), agent, autre. Les données d'une base : par l'API de son application (ligne api-cle).
 # Agent interrogé (permanent) : flux;entrant;;<port d'écoute>;cle-api;utilisateurs;   Ex. flux;entrant;;8080;cle-api;utilisateurs;
 partie;nom court du flux;action en clair;méthode;chemin
-action;scaleway;générer une réponse;POST;/v1/chat/completions
 # Une ligne par appel permis : méthode (GET, POST, PUT, PATCH, DELETE) et chemin commençant par /. * = un segment. Ex. action;utilisateurs;envoyer un message;POST;/api/session/*/prompt

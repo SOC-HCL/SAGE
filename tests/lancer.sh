@@ -47,5 +47,22 @@ if command -v node >/dev/null; then
   for t in "$ICI"/*.test.js; do node "$t"; compter $?; done
 else echo "   node absent : sauté"; fi
 
+etape "Outil Windows d'envoi (outils/envoyer-sur-la-vm.bat)"
+python3 - "$KIT/outils/envoyer-sur-la-vm.bat" <<'PY'; compter $?
+import re, sys
+b = open(sys.argv[1], "rb").read()
+err = []
+if b.startswith(b"\xef\xbb\xbf"): err.append("BOM en tête (cmd l'affiche comme une commande)")
+if b.count(b"\n") != b.count(b"\r\n"): err.append("fins de ligne : CRLF obligatoire pour cmd.exe")
+t = b.decode("utf-8")
+etiquettes = set(re.findall(r"(?m)^:([A-Za-z_]+)", t))
+for cible in re.findall(r"(?:goto|call) :([A-Za-z_]+)", t):
+    if cible not in etiquettes and cible != "eof": err.append(f"saut vers :{cible} inexistant")
+if t.count("(") - t.count("^(") != t.count(")") - t.count("^)"): err.append("parenthèses non équilibrées (hors ^( ^))")
+for e in err: print("   " + e)
+print("   envoyer-sur-la-vm.bat : " + ("OK" if not err else "À CORRIGER"))
+sys.exit(1 if err else 0)
+PY
+
 echo
 if [ "$echecs" -eq 0 ]; then echo "TOUS LES TESTS PASSENT"; else echo "$echecs ÉCHEC(S) : ne pas livrer"; exit 1; fi

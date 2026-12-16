@@ -146,4 +146,31 @@ t("capacité de la VM", () => {
   assert.equal(n(P.verifierAgent(Object.assign({}, a, { travail: "/workspace" }), vm).travail), V.ERREUR);
   assert.equal(n(P.verifierCommande("/usr/local/bin/opencode serve --port 0")), V.DEMANDE);
 });
+t("commandes de déploiement : clé SSH ou mot de passe", () => {
+  const a = { agent: "agent-deux-api", livraison: "registre" };
+  const avec = P.commandesDeploiement(a, { cle: "C:/Users/moi/cle", vm: "compte@vm" }).pc;
+  assert.equal(avec, 'scp -i "C:/Users/moi/cle" "$HOME\\Downloads\\agent-deux-api.yaml" compte@vm:~');
+  const sans = P.commandesDeploiement(a, { cle: "  ", vm: "compte@vm" }).pc;
+  assert.equal(sans, 'scp "$HOME\\Downloads\\agent-deux-api.yaml" compte@vm:~');
+  assert.doesNotMatch(P.commandesDeploiement(a, {}).pc, / -i /);
+});
+// ---------------------------------------------------------------- Bases de données : jamais en direct, par l'API
+t("base de données : refusée, la consigne mène à l'API", () => {
+  const r = P.verifierFlux({ id: 2, type: "base", nom: "compta", destination: "compta.etablissement.local", port: "5432" }, 0);
+  assert.equal(n(r), V.INTERDIT);
+  assert.match(r.raison, /ne se connecte pas directement à une base/);
+  assert.match(r.raison, /API/);
+  const yaml = "agent: rh\nversion: \"1.0\"\nimage: \"editeur/rh:1.0\"\ncommande: \"/app/rh\"\npermanent: non\nflux:\n"
+    + "  - nom: mistral\n    vers: https://api.mistral.ai\n    authentification: cle-api\n    variable: MISTRAL_API_KEY\n"
+    + "  - nom: compta\n    base: postgresql\n    vers: compta.etablissement.local\n    port: 5432\n    objets:\n      - public.employes\n"
+    + "    tls: exige\n    certificat: |\n      -----BEGIN CERTIFICATE-----\n      MIIB\n      -----END CERTIFICATE-----\n";
+  const relu = P.ouvrirFiche(yaml);
+  assert.deepEqual(relu.flux.map(f => f.nom), ["mistral"]);                                // la base est écartée…
+  assert.ok(relu.remarques.some(x => /compta/.test(x) && /API/.test(x)), relu.remarques.join(" | "));   // …avec la consigne
+  assert.ok(!relu.remarques.some(x => /non comprise/.test(x)), relu.remarques.join(" | "));
+  const csv = P.importerCSV("partie;type\nflux;api-cle;https://api.mistral.ai;443;cle-api;mistral;MISTRAL_API_KEY\nflux;base;;5432;postgresql;compta;compta\nobjet;compta;public.a\n");
+  assert.deepEqual(csv.flux.map(f => f.nom), ["mistral"]);
+  assert.ok(csv.remarques.some(x => /compta/.test(x) && /API/.test(x)));
+  assert.doesNotMatch(P.GABARIT_CSV, /flux;base|objet;</);
+});
 console.log(ok + " groupes de tests OK");

@@ -52,7 +52,8 @@ if docker network inspect "$RESEAU" >/dev/null 2>&1; then
   ICC="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.enable_icc"}}' "$RESEAU" 2>/dev/null || true)"
   [ "$ICC" != "<no value>" ] || ICC=""   # réglage absent : Docker peut l'afficher ainsi
   ATTENDU=""; [ -z "$ENTRANT_PORT" ] || ATTENDU="false"
-  if [ "${ICC:-}" != "$ATTENDU" ]; then
+  PLAGE="$(docker network inspect -f '{{range .IPAM.Config}}{{.IPRange}}{{end}}' "$RESEAU" 2>/dev/null || true)"
+  if [ "${ICC:-}" != "$ATTENDU" ] || [ "${PLAGE:-}" != "${CAGE_IP_RANGE:-}" ]; then
     info "réseau $RESEAU à recréer (l'agent devient ou cesse d'être interrogé) : le bac à sable redémarre"
     docker network disconnect -f "$RESEAU" sage-porte >/dev/null 2>&1 || true
     compose --profile controle down --remove-orphans >/dev/null 2>&1 || true

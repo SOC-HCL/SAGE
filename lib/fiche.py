@@ -53,6 +53,11 @@ def verdict_lecture(chemin):
     return None
 CHAMPS_RESSOURCES = {"memoire", "cpu", "processus", "tmp"}
 CHAMPS_FLUX = {"nom", "vers", "authentification", "variable", "actions", "entrant"}
+# Bases de données : SAGE ne s'y connecte jamais directement. Un agent qui a besoin de données passe par l'API
+# (service web HTTPS) de l'application qui les détient : un flux sortant comme les autres.
+REFUS_BASE = ("base de données : SAGE ne se connecte pas directement à une base. Déclarer à la place l'API "
+              "(service web HTTPS) de l'application qui détient les données : un flux sortant avec son adresse "
+              "(vers: https://…), sa clé (authentification: cle-api) et ses actions (ex. - GET /api/v1/dossiers/*)")
 METHODES = ("GET", "POST", "PUT", "PATCH", "DELETE")
 UID_CAGE = "10001"   # identique pour tous les bacs à sable (voir le Guide)
 FLUX_MAX = 8         # au-delà, découper l'agent : une fiche lisible reste le but
@@ -88,11 +93,15 @@ def ressemble_secret(texte):
     return any(r.search(str(texte)) for r in VALEUR_SECRETE)
 
 
+def est_base(f):
+    return isinstance(f, dict) and "base" in f
+
+
 def noms_du_kit(flux):
-    """Noms remplis par SAGE à partir des flux : variable de chaque clé et <NOM>_BASE_URL."""
+    """Noms remplis par SAGE à partir des flux : variable de chaque clé, <NOM>_BASE_URL."""
     s = set()
     for f in flux if isinstance(flux, list) else []:
-        if isinstance(f, dict) and "entrant" not in f:
+        if isinstance(f, dict) and "entrant" not in f and "base" not in f:
             if f.get("variable"):
                 s.add(str(f["variable"]).strip())
             if f.get("nom"):
@@ -279,7 +288,7 @@ def verifier(data):
         err.append("« flux » : au moins un flux sortant (le service qu'appelle l'agent)")
         flux = []
     entrants = [f for f in flux if isinstance(f, dict) and "entrant" in f]
-    sortants = [f for f in flux if not (isinstance(f, dict) and "entrant" in f)]
+    sortants = [f for f in flux if not (isinstance(f, dict) and ("entrant" in f or "base" in f))]
     if flux and not sortants:
         err.append("« flux » : au moins un flux sortant HTTPS avec clé d'API")
     if len(sortants) > FLUX_MAX:
@@ -294,6 +303,9 @@ def verifier(data):
             err.append(f"flux {i} : chaque flux est un bloc « - nom: … »")
             continue
         ou = f"flux {i} ({f.get('nom') or '?'}) : " if len(flux) > 1 else "flux : "
+        if est_base(f):
+            err.append(f"{ou}{REFUS_BASE}")
+            continue
         for c in sorted(set(f) - CHAMPS_FLUX):
             err.append(f"{ou}champ inconnu « {c} »")
         if "entrant" in f:
@@ -490,7 +502,7 @@ def actions_de(f):
 
 def env(data, reseau):
     r = data["ressources"]
-    sortants = [x for x in data["flux"] if "entrant" not in x]
+    sortants = [x for x in data["flux"] if "entrant" not in x and not est_base(x)]
     entrant = next((x for x in data["flux"] if "entrant" in x), None)
     f = sortants[0]              # flux principal (en général le LLM) : repris dans LLM_* pour les outils du kit
     hote = urlsplit(str(f["vers"])).hostname
@@ -582,7 +594,7 @@ def comparer(avant, apres):
             (E if vb > va else R).append(f"{quoi} : {t(ra, k)} → {t(rb, k)}")
 
     def flux(d, entrant):
-        return {str(f.get("nom")).strip(): f for f in d.get("flux") or [] if ("entrant" in f) == entrant}
+        return {str(f.get("nom")).strip(): f for f in d.get("flux") or [] if ("entrant" in f) == entrant and not est_base(f)}
 
     def hote(f):
         return urlsplit(str(f.get("vers"))).hostname or ""
@@ -674,7 +686,8 @@ def ecrire_fichiers(data, dossier):
     import os
     os.makedirs(dossier, mode=0o755, exist_ok=True)
     for ancien in os.listdir(dossier):
-        os.remove(os.path.join(dossier, ancien))
+        if os.path.isfile(os.path.join(dossier, ancien)):
+            os.remove(os.path.join(dossier, ancien))
     for i, x in enumerate(data.get("fichiers") or [], 1):
         chemin = os.path.join(dossier, str(i))
         with open(chemin, "w", encoding="utf-8") as f:
