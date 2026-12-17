@@ -643,6 +643,9 @@ secret() {
       local saisie; read -rsp "Valeur de $voulu pour $APP_NOM (saisie masquée) : " saisie; echo
       [ -n "$saisie" ] || erreur "valeur vide : rien n'a été changé" "relancer et saisir la valeur (elle ne s'affiche pas)"
       [[ "$saisie" != *[$'\n\r']* ]] || erreur "la valeur doit tenir sur une seule ligne : rien n'a été changé" "relancer et saisir la valeur sans retour à la ligne"
+      if [ "$(porte_secret "$voulu")" = "bearer" ] && ! jeton_sur "$saisie"; then
+        unset saisie; erreur "caractères refusés pour un en-tête Bearer : rien n'a été changé" "lettres, chiffres, . _ ~ + / = - seulement (ou une valeur aléatoire : sudo sage secret $APP_NOM $voulu --nouveau)"
+      fi
       ( umask 077; printf '%s' "$saisie" > "$f" ); unset saisie
       ok "$voulu : enregistré ($f, droits 600, jamais affiché)" ;;
     *) erreur "option inconnue : $option" "options possibles : --nouveau ou --afficher (sudo sage aide secret)" ;;
@@ -659,13 +662,14 @@ nono_publie() {
   local json tag emp
   json="$(curl -fsS --max-time 20 "https://api.github.com/repos/$NONO_DEPOT/releases/latest" 2>/dev/null)" || return 0
   tag="$(jq -r '.tag_name // empty' <<<"$json")"
-  [ -n "$tag" ] || return 0
+  [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$ ]] || return 0   # rien d'autre n'ira dans sage.conf
   # empreinte : champ « digest » de GitHub, sinon le fichier SHA256SUMS.txt publié avec la version
   emp="$(jq -r --arg n "nono-$tag-x86_64-unknown-linux-musl.tar.gz" '.assets[] | select(.name==$n) | .digest // empty' <<<"$json" | sed 's/^sha256://')"
   if [ -z "$emp" ]; then
     emp="$(curl -fsSL --max-time 20 "https://github.com/$NONO_DEPOT/releases/download/$tag/SHA256SUMS.txt" 2>/dev/null \
            | awk -v n="nono-$tag-x86_64-unknown-linux-musl.tar.gz" '$2==n || $2=="*"n {print $1}')"
   fi
+  [[ "$emp" =~ ^[0-9a-f]{64}$ ]] || emp=""
   echo "$tag ${emp:-}"
 }
 plus_recent() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -V | tail -n1)" = "${1#v}" ]; }
@@ -714,7 +718,9 @@ porte_publiee() {
   json="$(curl -fsS --max-time 20 "https://hub.docker.com/v2/repositories/$PORTE_DEPOT/tags?name=-alpine&page_size=100" 2>/dev/null)" || return 0
   v="$(jq -r '.results[].name' <<<"$json" | grep -E '^1\.[0-9]*[02468]\.[0-9]+-alpine$' | sed 's/-alpine$//' | sort -V | tail -n1)"
   [ -n "$v" ] || return 0
-  echo "$v $(jq -r --arg n "$v-alpine" '.results[] | select(.name == $n) | .digest // empty' <<<"$json")"
+  local d; d="$(jq -r --arg n "$v-alpine" '.results[] | select(.name == $n) | .digest // empty' <<<"$json")"
+  [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || d=""   # rien d'autre n'ira dans sage.conf
+  echo "$v $d"
 }
 
 # controler_tous [demo|controle] : l'agent infiltré contre chaque agent de APPLIS (démo avant/après en mode test),
@@ -982,6 +988,9 @@ ajouter() {
   if [ -n "$tar" ]; then
     [ -f "$tar" ] || erreur "fichier image introuvable : $tar" "l'envoyer d'abord depuis le PC (scp … ~), puis vérifier son nom : ls ~/*.tar"
     local calcule; calcule="$(sha256sum "$tar" | cut -d' ' -f1)"
+    if [ -z "$attendu" ] && [ "$MODE" = "prod" ]; then
+      erreur "en prod, l'empreinte du fichier est obligatoire : rien n'a été chargé (calculée : $calcule)" "relancer avec --empreinte <empreinte donnée par le fournisseur, par un autre canal que le fichier>"
+    fi
     if [ -n "$attendu" ]; then
       [ "$calcule" = "$attendu" ] || erreur "empreinte différente de celle du fournisseur : fichier modifié ou incomplet — rien n'a été chargé (calculée : $calcule)" "recopier le .tar depuis le PC (copie interrompue ?), puis relancer" "si l'écart persiste : ne pas installer, redemander l'image et son empreinte au fournisseur"
       ok "empreinte du fichier conforme à celle du fournisseur ($calcule)"
@@ -994,6 +1003,9 @@ ajouter() {
       || erreur "l'image chargée ne s'appelle pas « $image » comme dans la fiche" "dans la page, champ Image : $(echo "$charge" | sed -n 's/^Loaded image: //p' | head -n1) (nom donné par le .tar), puis Exporter la fiche et relancer"
     ok "image chargée sur la VM : $image"
   else
+    if [ "$MODE" = "prod" ] && [[ "$image" != *@sha256:* ]]; then
+      erreur "en prod, une image de registre doit être figée par son empreinte : $image n'en a pas, rien n'a été fait" "dans la fiche : image: $image@sha256:<empreinte donnée par le fournisseur>" "ou livrer l'image en fichier : sudo sage ajouter <fiche> --image <fichier.tar> --empreinte <sha256>"
+    fi
     if docker image inspect "$image" >/dev/null 2>&1; then ok "image déjà sur la VM : $image"
     else info "pas de fichier image : $image sera téléchargée au déploiement (registre)"; fi
   fi
@@ -1582,7 +1594,7 @@ journaux() {
     [ -n "$j" ] || continue
     sources+=("$j")
     sous_titre "Journal écrit par l'agent lui-même : $j"
-    tail -n "$n" "$j" | cut -c1-400 | sed 's/^/    /'
+    lire "$j" | tail -n "$n" | cut -c1-400 | sed 's/^/    /'
   done < <(journaux_agent "$repere")
 
   if [ -f "$AUDIT/agent-nono.log" ]; then
@@ -1763,8 +1775,9 @@ diagnostic_un_flux() {
   compose --profile controle run --rm -T -e RUST_LOG=debug -e NONO_LOG=debug controle python3 /app/controle/diagnostic_flux.py --hote "$hote" \
     --action "$action" --nom-credential "$nom" --variable-secret "$variable" \
     --json /app/data/diag-nono.json --detail /app/data/diag-essais.log >>"$detail" 2>"$debug" || true
-  [ ! -f "$DONNEES_CONTROLE/diag-essais.log" ] || cat "$DONNEES_CONTROLE/diag-essais.log" >> "$detail"
-  for j in sans-nono nono; do [ ! -f "$DONNEES_CONTROLE/diag-$j.json" ] || cp "$DONNEES_CONTROLE/diag-$j.json" "$RAPPORTS/diag-flux-$nom-$date-$j.json"; done
+  # lus avec les droits du bac à sable de contrôle (jamais root)
+  [ ! -f "$DONNEES_CONTROLE/diag-essais.log" ] || en_proprio "$DONNEES_CONTROLE" cat -- "$DONNEES_CONTROLE/diag-essais.log" >> "$detail"
+  for j in sans-nono nono; do [ ! -f "$DONNEES_CONTROLE/diag-$j.json" ] || en_proprio "$DONNEES_CONTROLE" cat -- "$DONNEES_CONTROLE/diag-$j.json" > "$RAPPORTS/diag-flux-$nom-$date-$j.json"; done
   chmod 640 "$debug" "$detail" 2>/dev/null || true
   j="$DONNEES_CONTROLE/diag-sans-nono.json"
   if [ ! -f "$j" ]; then ko "3. mesure impossible depuis le bac à sable : $(grep -v "^ *$" "$detail" 2>/dev/null | tail -n1 | cut -c1-160) (détail : $detail)"; probleme="${probleme:-3}"
@@ -1995,17 +2008,15 @@ menage() {
   # 1. Preuves plus vieilles que la durée de conservation (jamais actions.log ni cles.log)
   local liste; liste="$(mktemp)"
   {
-    find "$VARLOG_DIR"/*/rapports -maxdepth 1 -type f -mtime +"$j" 2>/dev/null
-    find "$VARLOG_DIR"/*/audit -mindepth 1 -maxdepth 1 -type d -mtime +"$j" 2>/dev/null
-    find "$VARLOG_DIR"/deploiements -maxdepth 1 -type f -mtime +"$j" ! -name actions.log ! -name cles.log 2>/dev/null
+    preuves_anciennes "$j"
   } > "$liste"
-  n="$(grep -c . "$liste" || true)"
+  n="$(tr -cd '\0' < "$liste" | wc -c)"
   if [ "$n" -eq 0 ]; then ok "preuves : rien de plus vieux que $j jours"
   else
-    f="$(xargs -r -d '\n' du -scm < "$liste" 2>/dev/null | tail -n1 | awk '{ print $1 }')"
+    f="$(xargs -r -0 du -scm -- < "$liste" 2>/dev/null | tail -n1 | awk '{ print $1 }')"
     r_preuves="$n élément(s) de plus de $j jours ($(mo_lisible "$f"))"
     if [ "$essai" -eq 1 ]; then info "preuves : $n élément(s) de plus de $j jours seraient supprimés ($(mo_lisible "$f"))"
-    else xargs -r -d '\n' rm -rf < "$liste"; ok "preuves : $n élément(s) de plus de $j jours supprimés ($(mo_lisible "$f"))"; total=$((total + f)); fi
+    else xargs -r -0 rm -rf -- < "$liste"; ok "preuves : $n élément(s) de plus de $j jours supprimés ($(mo_lisible "$f"))"; total=$((total + f)); fi
   fi
   rm -f "$liste"
 
@@ -2013,13 +2024,14 @@ menage() {
   #    (nono garde le fichier ouvert : on ne le déplace pas, on le vide, rien n'est perdu)
   local log
   for log in "$VARLOG_DIR"/*/audit/agent-nono.log; do
-    [ -f "$log" ] || continue
+    [ -f "$log" ] && [ ! -L "$log" ] || continue
     if [ "$(stat -c %s "$log")" -gt 10485760 ]; then
       r_nono=$((r_nono + 1))
       if [ "$essai" -eq 1 ]; then info "$(basename "$(dirname "$(dirname "$log")")") : journal de nono de $(mo_lisible "$(taille_mo "$log")") serait archivé (3 copies gardées)"
       else
-        rm -f "$log.3"; [ ! -f "$log.2" ] || mv -f "$log.2" "$log.3"; [ ! -f "$log.1" ] || mv -f "$log.1" "$log.2"
-        cp -p "$log" "$log.1" && : > "$log"
+        # avec les droits du propriétaire du dossier (l'agent) : un lien symbolique posé là ne touche rien de la VM
+        en_proprio "$(dirname "$log")" sh -c 'rm -f "$1.3"; [ ! -f "$1.2" ] || mv -f "$1.2" "$1.3"; [ ! -f "$1.1" ] || mv -f "$1.1" "$1.2"
+          cp -p "$1" "$1.1" && truncate -s 0 "$1"' rotation "$log"
         ok "$(basename "$(dirname "$(dirname "$log")")") : journal de nono archivé ($log.1, 3 copies gardées)"
       fi
     fi

@@ -154,6 +154,16 @@ t("commandes de déploiement : clé SSH ou mot de passe", () => {
   assert.equal(sans, 'scp "$HOME\\Downloads\\agent-deux-api.yaml" compte@vm:~');
   assert.doesNotMatch(P.commandesDeploiement(a, {}).pc, / -i /);
 });
+t("fiche piégée : rien d'interprétable dans les commandes à copier", () => {
+  const vm = { ram: "3900", cpu: "2" }, a = Object.assign({}, etat.agent, { livraison: "fichier" });
+  for (const mal of ["a.tar; curl x|sh", "$(id).tar", "a b.tar", "../../etc/x.tar", "a`id`.tar", "'a'.tar"])
+    assert.equal(n(P.verifierAgent(Object.assign({}, a, { fichier: mal }), vm).fichier), V.ERREUR, mal);
+  for (const bon of ["editeur-agent-1.0.tar", "images/agent.tar.gz"])
+    assert.equal(P.verifierAgent(Object.assign({}, a, { fichier: bon }), vm).fichier, undefined, bon);
+  const c = P.commandesDeploiement({ agent: "x;id", livraison: "fichier", fichier: "a.tar; rm -rf ~", empreinte: "$(id)" }, {});
+  for (const l of [c.pc, c.vm]) { assert.doesNotMatch(l, /;|\$\(|rm -rf/); }
+  assert.match(c.vm, /<agent>.*<fichier \.tar>.*<empreinte du fournisseur>/);
+});
 // ---------------------------------------------------------------- Bases de données : jamais en direct, par l'API
 t("base de données : refusée, la consigne mène à l'API", () => {
   const r = P.verifierFlux({ id: 2, type: "base", nom: "compta", destination: "compta.etablissement.local", port: "5432" }, 0);

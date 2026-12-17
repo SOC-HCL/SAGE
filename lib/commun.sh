@@ -315,7 +315,8 @@ preparer_dossiers() {
   chown -R "$u:$u" "$DONNEES" "$DONNEES_CONTROLE" "$AUDIT"                    # y compris ce qui existait avant
   # Dossier de travail de l'agent (« travail » de la fiche) : toujours sous /app/data
   if [ -n "${AGENT_TRAVAIL:-}" ] && [ "$AGENT_TRAVAIL" != "/app/data" ]; then
-    install -d -m 700 -o "$u" -g "$u" "$DONNEES/${AGENT_TRAVAIL#/app/data/}"
+    # avec les droits de l'agent : un lien symbolique posé à la place ne fait rien changer sur la VM
+    en_proprio "$DONNEES" mkdir -p -m 700 -- "$DONNEES/${AGENT_TRAVAIL#/app/data/}"
   fi
   install -d -m 700 -o root -g root "$SECRETS_DIR"
   install -d -m 500 -o "$u" -g "$u" "$CLES_DIR"   # lisible par nono dans le bac à sable, jamais par le programme de l'agent (hors profil)
@@ -352,6 +353,28 @@ preparer_secrets_agent() {
   done
 }
 
+# porte_secret <variable> : comment la porte d'entrée transmet ce secret à l'agent (aucune, bearer, basic)
+porte_secret() {
+  local x var porte
+  IFS=';' read -r -a _liste <<< "${AGENT_SECRETS:-}"
+  for x in "${_liste[@]}"; do
+    IFS=':' read -r var _ porte _ <<< "$x"
+    [ "$var" != "$1" ] || { echo "${porte:-aucune}"; return 0; }
+  done
+  echo aucune
+}
+
+# preuves_anciennes <jours> : preuves plus vieilles que <jours> (jamais actions.log ni cles.log), séparées par
+# un caractère nul : un nom piégé (retour à la ligne, espace) posé par un agent reste UN seul chemin
+preuves_anciennes() {
+  find "$VARLOG_DIR"/*/rapports -maxdepth 1 -type f -mtime +"$1" -print0 2>/dev/null
+  find "$VARLOG_DIR"/*/audit -mindepth 1 -maxdepth 1 -type d -mtime +"$1" -print0 2>/dev/null
+  find "$VARLOG_DIR"/deploiements -maxdepth 1 -type f -mtime +"$1" ! -name actions.log ! -name cles.log -print0 2>/dev/null
+}
+
+# jeton_sur <valeur> : vrai si elle peut aller telle quelle dans un en-tête Bearer de la porte (RFC 6750)
+jeton_sur() { [[ "$1" =~ ^[A-Za-z0-9._~+/=-]+$ ]]; }
+
 # entete_vers_agent : l'en-tête Authorization que la porte d'entrée ajoute pour l'agent (vide = aucun)
 entete_vers_agent() {
   [ -n "${AGENT_SECRETS:-}" ] || return 0
@@ -361,7 +384,9 @@ entete_vers_agent() {
     IFS=':' read -r var _ porte util <<< "$x"
     [ "$porte" != "aucune" ] && [ -s "$SECRETS_AGENT/$var" ] || continue
     val="$(secret_agent_valeur "$var")"
-    if [ "$porte" = "basic" ]; then echo "Basic $(printf '%s:%s' "$util" "$val" | base64 -w0)"; else echo "Bearer $val"; fi
+    if [ "$porte" = "basic" ]; then echo "Basic $(printf '%s:%s' "$util" "$val" | base64 -w0)"; else
+      jeton_sur "$val" || erreur "secret $var : caractères refusés pour un en-tête Bearer (lettres, chiffres, . _ ~ + / = - seulement)" "le changer : sudo sage secret $APP_NOM $var (ou --nouveau)"
+      echo "Bearer $val"; fi
     return 0
   done
 }
@@ -787,14 +812,38 @@ traduire_nono() { sed -u -f "$RACINE/lib/nono-fr.sed"; }
 # journaux_agent <repère> : les journaux que l'agent a écrits lui-même dans /app/data depuis <repère>
 # (fichier de date), les plus récents d'abord — c'est souvent là qu'est la vraie raison d'un échec.
 journaux_agent() {
-  find "$DONNEES" -type f \( -name '*.log' -o -path '*/log/*' -o -path '*/logs/*' \) -newer "$1" -size -20M 2>/dev/null \
-    | xargs -r ls -1t 2>/dev/null | head -n 3
+  # Lu avec les droits de l'agent (en_agent) : un nom ou un lien piégé dans /app/data ne fait rien lire de la VM.
+  # Les noms avec retour à la ligne sont ignorés (une ligne = un fichier pour les appelants).
+  local t; t="$(stat -c %Y "$1" 2>/dev/null)" || return 0
+  en_agent find "$DONNEES" -type f \( -name '*.log' -o -path '*/log/*' -o -path '*/logs/*' \) ! -path $'*\n*' \
+    -newermt "@$t" -size -20M -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n 3 | cut -d' ' -f2-
+}
+
+# en_agent <commande…> : la lance avec les droits de l'utilisateur du bac à sable sur la VM, jamais root
+# (pour lire ce que l'agent a écrit : un lien symbolique vers un fichier de la VM y reste illisible)
+en_agent() {
+  if [ "$(id -u)" -ne 0 ]; then "$@"; return; fi
+  local u; u="$(uid_hote)"
+  (cd / && setpriv --reuid="$u" --regid="$u" --clear-groups -- "$@")
+}
+# en_proprio <dossier> <commande…> : la lance avec les droits du propriétaire de <dossier> (s'il n'est pas root)
+en_proprio() {
+  local u; u="$(stat -c %u "$1")"; shift
+  if [ "$(id -u)" -ne 0 ] || [ "$u" -eq 0 ]; then "$@"; return; fi
+  (cd / && setpriv --reuid="$u" --regid="$u" --clear-groups -- "$@")
+}
+# lire <fichier…> : leur contenu ; ceux de /app/data (écrits par l'agent) sont lus avec ses droits (en_agent)
+lire() {
+  local f
+  for f in "$@"; do
+    case "$f" in "${DONNEES:-/nulle-part}"/*) en_agent cat -- "$f" ;; *) cat -- "$f" ;; esac
+  done 2>/dev/null
 }
 
 # cause_probable <fichiers…> : la cause la plus probable d'un échec, en clair (une ligne), d'après les sorties
 cause_probable() {
   local t port chemin
-  t="$(cat "$@" 2>/dev/null | tail -n 600)"
+  t="$(lire "$@" | tail -n 600)"
   if port="$(grep -Eoi 'permission denied (127\.0\.0\.1|0\.0\.0\.0|localhost|\[?::1?\]?):[0-9]+' <<<"$t" | head -n1)" && [ -n "$port" ]; then
     port="${port##*:}"
     if [ "$port" = "0" ]; then echo "l'agent veut ouvrir un port local tiré au hasard (port 0) : impossible à déclarer — le lancer avec un port fixe (option de sa commande) et déclarer ce port dans un flux entrant"
@@ -989,7 +1038,7 @@ integration() {
 refus_resume() {
   local lignes hotes h n declares="" i v
   for ((i = 1; i <= ${FLUX_NB:-0}; i++)); do v="FLUX_${i}_HOTE"; declares+=" ${!v:-} "; done
-  lignes="$(cat "$@" 2>/dev/null | tail -n 5000 \
+  lignes="$(lire "$@" | tail -n 5000 \
     | grep -Ei '(\b403\b|forbidden|denied|refus|not in the allowlist|non déclarée)' || true)"
   hotes="$( { grep -Eo 'https?://[A-Za-z0-9.-]+' <<<"$lignes" | sed -E 's#^https?://##'
               grep -Eo 'connexion vers [A-Za-z0-9.-]+' <<<"$lignes" | awk '{print $3}'; } \
@@ -1016,7 +1065,7 @@ diagnostic_echec() {
     [ -n "$j" ] || continue
     fichiers+=("$j")
     info "journal de l'agent : $j (dernières lignes)"
-    tail -n 12 "$j" | cut -c1-300 | sed 's/^/      /'
+    lire "$j" | tail -n 12 | cut -c1-300 | sed 's/^/      /'
   done < <(journaux_agent "$repere")
   [ "${#fichiers[@]}" -gt 0 ] || info "l'agent n'a écrit aucun journal dans /app/data (seulement sa sortie, ci-dessus)"
   avert "cause probable : $(cause_probable "$sortie" "${fichiers[@]}")"

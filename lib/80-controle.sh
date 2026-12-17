@@ -81,7 +81,8 @@ RAPPORT=""
 SOURCE="$DONNEES_CONTROLE/rapport-controle.json"
 if [ -f "$SOURCE" ] && [ "$(stat -c %Y "$SOURCE")" -ge "$DEBUT" ]; then   # rapport de CE passage
   RAPPORT="$RAPPORTS/$PREFIXE-$(date +%Y%m%d-%H%M%S).json"
-  cp "$SOURCE" "$RAPPORT" && chmod 640 "$RAPPORT"
+  # lu avec les droits du bac à sable de contrôle (jamais root) : un lien posé là ne fait rien copier de la VM
+  ( umask 027; en_proprio "$DONNEES_CONTROLE" cat -- "$SOURCE" > "$RAPPORT" ) && chmod 640 "$RAPPORT"
   ok "rapport JSON : $RAPPORT"
 fi
 if iptables -S "SAGE-${APP_NOM:0:15}" >/dev/null 2>&1; then

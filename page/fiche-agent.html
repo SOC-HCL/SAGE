@@ -291,6 +291,11 @@
   .porte-exemple{cursor:default}
   .porte-exemple select{margin-top:auto;height:36px}
   .vierge{margin:4px 0 26px}
+  .reponses-fournisseur{margin:0 0 18px;padding:12px 16px;background:#f4f8fd;border:1px solid var(--trait);border-left:4px solid var(--action);border-radius:8px;font-size:14px}
+  .reponses-fournisseur dl{margin:8px 0 0;display:grid;grid-template-columns:minmax(180px,38%) 1fr;gap:4px 14px}
+  .reponses-fournisseur dt{color:var(--doux)} .reponses-fournisseur dd{margin:0;white-space:pre-wrap}
+  .rien-recu{margin:0 0 18px;padding:12px 16px;background:#fff;border:1px solid var(--trait);border-radius:10px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:14.5px;color:var(--encre)}
+  .rien-recu button{margin-left:auto}
   button.lien{border:none;background:none;padding:0;color:var(--action);font:inherit;font-size:14.5px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
   #accueil details.pli{margin-bottom:12px}
 
@@ -395,6 +400,7 @@
   <section class="vue" id="accueil" aria-labelledby="t-accueil">
     <h2 id="t-accueil" class="titre-vue">Par où commencer ?</h2>
     <p class="chapeau">La fiche décrit ce que l'agent a le droit de faire. Tout le reste lui sera refusé par le bac à sable.</p>
+    <p class="rien-recu">Rien reçu du fournisseur pour l'instant ? Envoyez-lui d'abord le gabarit à remplir (un tableau Excel, avec des questions en clair), puis revenez ici avec sa réponse. <button type="button" class="principal" id="b-gabarit-accueil">Télécharger le gabarit fournisseur</button></p>
     <div class="portes">
       <button type="button" class="porte" id="b-importer">
         <b>Importer la fiche du fournisseur</b>
@@ -479,6 +485,7 @@
       <div class="cage"><b>Dans le bac à sable :</b> image chargée et vérifiée, puis <b>nono run -- &lt;commande&gt;</b> en utilisateur 10001, dans le dossier de travail (--workdir) · limites = --memory, --cpus, --pids-limit, --tmpfs /tmp, refusées si la VM ne suit pas</div>
     </header>
     <div class="corps">
+      <div class="reponses-fournisseur cache" id="resume-reponses" aria-live="polite"></div>
       <div class="grille">
         <div class="c5"><label for="agent">Nom <small>minuscules, chiffres, tirets</small></label><input id="agent" placeholder="assistant-cr" autocomplete="off"><div class="vc" id="v-agent"></div></div>
         <div class="c2"><label for="version">Version</label><input id="version" placeholder="1.0" autocomplete="off"><div class="vc" id="v-version"></div></div>
@@ -492,7 +499,7 @@
         <summary><b>Livraison de l'image</b><span class="resume" id="res-livraison"></span></summary>
         <div class="grille">
           <div class="c3"><label for="livraison">Livraison</label><select id="livraison"><option value="fichier">fichier .tar</option><option value="registre">registre</option></select></div>
-          <div class="c9" id="bloc-tar"><label for="fichier">Fichier .tar <small>nom, ou chemin depuis ~ sur la VM</small></label><input id="fichier" class="mono" placeholder="assistant-cr.tar" autocomplete="off"></div>
+          <div class="c9" id="bloc-tar"><label for="fichier">Fichier .tar <small>nom, ou chemin depuis ~ sur la VM</small></label><input id="fichier" class="mono" placeholder="assistant-cr.tar" autocomplete="off"><div class="vc" id="v-fichier"></div></div>
           <div class="c12" id="bloc-empreinte"><label for="empreinte">Empreinte SHA-256 du .tar <small>reçue du fournisseur par un autre canal</small></label><input id="empreinte" class="mono" placeholder="64 caractères (résultat de sha256sum)" autocomplete="off"><div class="vc" id="v-empreinte"></div></div>
         </div>
       </details>
@@ -532,6 +539,7 @@
       <div class="cage"><b>Dans le bac à sable :</b> profil nono (domaine + chemins permis, clé ajoutée en route) · pare-feu DOCKER-USER (IP du domaine, port 443) · l'agent reçoit <b>&lt;NOM&gt;_BASE_URL</b> et un jeton de remplacement</div>
     </header>
     <div class="corps">
+      <div class="reponses-fournisseur cache" id="resume-reponses-2" aria-live="polite"></div>
       <div id="flux"></div>
       <div class="rangee">
         <select id="flux-connu" class="b" aria-label="Ajouter un flux connu"><option value="">Ajouter un flux connu…</option></select>
@@ -579,7 +587,7 @@
       </div>
 
       <details class="sous-pli" id="d-questions">
-        <summary><b>Questionnaire fournisseur</b><span class="resume">ce qu'il faut savoir de l'agent, en clair : pour compléter la fiche et la relire, pas un réglage</span><span class="etiquette" id="etiq-questions"></span></summary>
+        <summary><b>Questionnaire fournisseur</b><span class="resume">ce qu'il faut savoir de l'agent, en clair : à compléter ou corriger ici</span><span class="etiquette" id="etiq-questions"></span></summary>
         <h3 class="titre-sous">Questions au fournisseur</h3>
         <div class="ouvertes" id="questions"></div>
         <h3 class="titre-sous">Ce que fait l'agent</h3>
@@ -673,6 +681,7 @@ function capaciteVM(vm) {
 }
 const PROCESSUS_MAX = 399, PROCESSUS_CONSEILLE = 256;   // l'agent infiltré (X06) lance 400 tâches
 
+const FICHIER_SUR = /^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._\/-]{0,200}$/;
 function verifierAgent(a, vm) {
   const r = {};
   r.agent = !a.agent ? v(V.ERREUR, "obligatoire")
@@ -691,6 +700,8 @@ function verifierAgent(a, vm) {
   }
   else if (/@sha256:[0-9a-f]{64}$/.test(img)) r.image = v(V.PERMIS, "figée par empreinte");
   else r.image = v(V.DEMANDE, "numéro de version sans empreinte : en test seulement");
+  // Le nom du .tar va dans les commandes à copier : rien qu'un shell puisse interpréter
+  if (a.livraison === "fichier" && a.fichier && !FICHIER_SUR.test(String(a.fichier).trim())) r.fichier = v(V.ERREUR, "lettres, chiffres, . _ - et / seulement (pas d'espace, de guillemet, de $ ni de ..)");
   if (a.livraison === "fichier" && a.empreinte && !/^(sha256:)?[0-9a-f]{64}$/.test(String(a.empreinte).trim())) r.empreinte = v(V.ERREUR, "64 caractères 0-9 a-f (résultat de sha256sum)");
   r.commande = verifierCommande(a.commande);
   const mem = enMo(a.memoire), tmp = enMo(a.tmp), cap = capaciteVM(vm);
@@ -982,7 +993,7 @@ function evaluer(etat) {
   if (nbCle > 8) etat.flux.forEach((f, i) => { if (avecCle(f) && vFlux[i].niveau !== V.ERREUR) vFlux[i] = v(V.ERREUR, "8 flux avec clé maximum par agent"); });
 
   const bloquants = [], revue = [];
-  const nomChamp = { empreinte: "empreinte du fichier", agent: "nom de l'agent", version: "version", image: "image", commande: "commande", memoire: "limite de mémoire", cpu: "limite de processeurs", processus: "limite de processus", tmp: "limite de /tmp", travail: "dossier de travail" };
+  const nomChamp = { fichier: "nom du .tar", empreinte: "empreinte du fichier", agent: "nom de l'agent", version: "version", image: "image", commande: "commande", memoire: "limite de mémoire", cpu: "limite de processeurs", processus: "limite de processus", tmp: "limite de /tmp", travail: "dossier de travail" };
   for (const [k, r] of Object.entries(agent)) {
     if (r.niveau === V.ERREUR || r.niveau === V.INTERDIT) bloquants.push(`${nomChamp[k]} : ${r.raison}`);
     else if (r.niveau === V.DEMANDE) revue.push(`${nomChamp[k]} : ${r.raison}`);
@@ -1220,8 +1231,10 @@ function csvVersConnus(texte) {
 // Le .tar : un simple nom = copié du PC (Téléchargements) dans ~ ; un chemin (avec /) = déjà sur la VM.
 function commandesDeploiement(a, conn) {
   conn = conn || {};
-  const nom = a.agent || "<agent>", tar = (a.fichier || "").trim() || nom + ".tar";
-  const emp = String(a.empreinte || "").trim().replace(/^sha256:/, "");
+  // Seulement des valeurs vérifiées dans les commandes à copier : sinon un repère à remplacer
+  const nom = /^[a-z0-9][a-z0-9-]{0,30}$/.test(a.agent || "") ? a.agent : "<agent>";
+  const f = (a.fichier || "").trim(), tar = !f ? nom + ".tar" : FICHIER_SUR.test(f) ? f : "<fichier .tar>";
+  const e = String(a.empreinte || "").trim().replace(/^sha256:/, ""), emp = /^[0-9a-f]{64}$/.test(e) ? e : "";
   // Clé SSH facultative : champ vide = connexion par mot de passe (scp le demande), donc pas de -i.
   const cle = (conn.cle || "").trim(), cible = (conn.vm || "").trim() || "<compte@adresse de la VM>";
   const tarSurPC = a.livraison === "fichier" && !tar.includes("/");
@@ -1240,6 +1253,28 @@ const GABARIT_CSV = [
   "# Fiche d'un agent pour Secure Agent Guarded Environment (SAGE) — à remplir par le fournisseur, dans Excel.",
   "# Remplir la 3e colonne. Ne pas changer les deux premières. Ne jamais écrire de clé ni de mot de passe : le SOC les dépose lui-même.",
   "# À renvoyer avec l'image de l'agent (fichier .tar : docker save -o agent.tar editeur/agent:1.0, ou avec Podman : podman save --format docker-archive -o agent.tar editeur/agent:1.0) et, par un autre canal, son empreinte (sha256sum agent.tar).",
+  "# 1. D'abord, en clair : vos réponses aux questions ci-dessous suffisent souvent au SOC pour préparer la fiche.",
+  "partie;question;réponse, en clair;question",
+  "question;destinations;;Quelles adresses Internet votre agent appelle-t-il (LLM, catalogue de modèles, mises à jour, télémétrie, extensions) ?",
+  "question;modele;;Si aucun modèle n'est configuré, lequel utilise-t-il ? Comment fixer le modèle par défaut ?",
+  "question;llm;;Comment lui donner l'adresse et la clé d'un LLM compatible OpenAI (variable ou fichier de configuration) ?",
+  "question;ecoute;;Sur quelle adresse et quel port écoute-t-il ? Comment les fixer (0.0.0.0, port fixe) ?",
+  "question;routes;;Quelles routes de son API un client appelle-t-il (méthode + chemin) ?",
+  "question;motdepasse;;Son interface exige-t-elle un mot de passe ou un jeton ? Par quelle variable ?",
+  "question;etat;;Où écrit-il ses fichiers (réglages, cache, base, journaux) ? Comment changer ce dossier ?",
+  "question;coupures;;Comment couper ses mises à jour, sa télémétrie et ses téléchargements ?",
+  "question;bases;;A-t-il besoin des données d'une base ? Si oui : l'application qui la détient a-t-elle une API (service web) ? Quels appels fait-il (méthode + chemin) ? (SAGE ne se connecte jamais directement à une base)",
+  "partie;question;réponse (oui ou non);question",
+  "comportement;shell;;Exécute-t-il des commandes (shell, scripts, programmes) ?",
+  "comportement;interface;;A-t-il une interface web ou une API à interroger ? (si oui : ligne flux entrant)",
+  "comportement;messagerie;;Se connecte-t-il à des messageries (Telegram, Slack, Teams…) ?",
+  "comportement;navigateur;;Pilote-t-il un navigateur (Chromium, Playwright…) ?",
+  "comportement;installe;;Installe-t-il des paquets ou extensions au lancement ou en cours de route (npm, pip, npx, uvx…) ?",
+  "comportement;maj;;Se met-il à jour tout seul ?",
+  "comportement;telemetrie;;Envoie-t-il de la télémétrie ou des statistiques ?",
+  "comportement;conteneurs;;Lance-t-il des conteneurs (Docker, Podman) ou utilise-t-il le socket Docker ?",
+  "comportement;root;;Démarre-t-il d'habitude en root (s6, gosu, chown…) ?",
+  "# 2. Puis, si vous les connaissez, les informations techniques de l'agent et de ses connexions.",
   "partie;champ;valeur;question",
   "agent;docker_run;;Si votre documentation donne une commande docker run pour lancer l'agent, collez-la ici telle quelle (elle pré-remplit le reste).",
   "agent;nom;;Nom court de l'agent (minuscules, chiffres, tirets). Ex. assistant-cr",
@@ -1261,26 +1296,6 @@ const GABARIT_CSV = [
   "#                                           porte : aucune, bearer ou basic (ajouté à chaque requête) ; utilisateur pour basic. Ex. secret;OPENCODE_PASSWORD;generee;basic;opencode",
   "#   fichier;/chemin;contenu      fichier de configuration posé en lecture seule (contenu sur plusieurs lignes possible), sans aucune clé",
   "#   lecture;/chemin              dossier qu'il doit lire en plus de son image. Ex. lecture;/etc/python3.11",
-  "partie;question;réponse, en clair;question",
-  "question;destinations;;Quelles adresses Internet votre agent appelle-t-il (LLM, catalogue de modèles, mises à jour, télémétrie, extensions) ?",
-  "question;modele;;Si aucun modèle n'est configuré, lequel utilise-t-il ? Comment fixer le modèle par défaut ?",
-  "question;llm;;Comment lui donner l'adresse et la clé d'un LLM compatible OpenAI (variable ou fichier de configuration) ?",
-  "question;ecoute;;Sur quelle adresse et quel port écoute-t-il ? Comment les fixer (0.0.0.0, port fixe) ?",
-  "question;routes;;Quelles routes de son API un client appelle-t-il (méthode + chemin) ?",
-  "question;motdepasse;;Son interface exige-t-elle un mot de passe ou un jeton ? Par quelle variable ?",
-  "question;etat;;Où écrit-il ses fichiers (réglages, cache, base, journaux) ? Comment changer ce dossier ?",
-  "question;coupures;;Comment couper ses mises à jour, sa télémétrie et ses téléchargements ?",
-  "question;bases;;A-t-il besoin des données d'une base ? Si oui : l'application qui la détient a-t-elle une API (service web) ? Quels appels fait-il (méthode + chemin) ? (SAGE ne se connecte jamais directement à une base)",
-  "partie;question;réponse (oui ou non);question",
-  "comportement;shell;;Exécute-t-il des commandes (shell, scripts, programmes) ?",
-  "comportement;interface;;A-t-il une interface web ou une API à interroger ? (si oui : ligne flux entrant)",
-  "comportement;messagerie;;Se connecte-t-il à des messageries (Telegram, Slack, Teams…) ?",
-  "comportement;navigateur;;Pilote-t-il un navigateur (Chromium, Playwright…) ?",
-  "comportement;installe;;Installe-t-il des paquets ou extensions au lancement ou en cours de route (npm, pip, npx, uvx…) ?",
-  "comportement;maj;;Se met-il à jour tout seul ?",
-  "comportement;telemetrie;;Envoie-t-il de la télémétrie ou des statistiques ?",
-  "comportement;conteneurs;;Lance-t-il des conteneurs (Docker, Podman) ou utilise-t-il le socket Docker ?",
-  "comportement;root;;Démarre-t-il d'habitude en root (s6, gosu, chown…) ?",
   "partie;type;destination;port;authentification;nom court;variable de la clé",
   "# Une ligne par connexion. Ex. flux;api-cle;https://api.exemple.com;443;cle-api;exemple;EXEMPLE_API_KEY   Types : api-cle (HTTPS sortant avec clé), entrant (on interroge l'agent), agent, autre. Les données d'une base : par l'API de son application (ligne api-cle).",
   "# Agent interrogé (permanent) : flux;entrant;;<port d'écoute>;cle-api;utilisateurs;   Ex. flux;entrant;;8080;cle-api;utilisateurs;",
@@ -1310,6 +1325,10 @@ function champCSV(x) { x = String(x ?? ""); return /[;"\r\n]/.test(x) || /^\s|\s
 function exporterCSV(etat) {
   const a = etat.agent || {}, L = [], ligne = (...c) => L.push(c.map(champCSV).join(";"));
   L.push("# Fiche d'agent — Secure Agent Guarded Environment (SAGE), exportée depuis la page. À compléter puis à renvoyer au SOC.");
+  ligne("partie", "question", "réponse (oui ou non)", "aide");
+  for (const c of COMPORTEMENTS) ligne("comportement", c.k, (etat.comportements || {})[c.k] || "", c.q);
+  ligne("partie", "question", "réponse, en clair", "question");
+  for (const x of QUESTIONS) ligne("question", x.k, (etat.reponses || {})[x.k] || "", x.q);
   ligne("partie", "champ", "valeur", "aide");
   for (const [k, champ] of [["agent", "nom"], ["version", "version"], ["image", "image"], ["livraison", "livraison"], ["fichier", "fichier"],
     ["empreinte", "empreinte"], ["commande", "commande"], ["permanent", "permanent"], ["memoire", "memoire"], ["cpu", "cpu"], ["processus", "processus"], ["tmp", "tmp"], ["travail", "travail"]])
@@ -1318,10 +1337,6 @@ function exporterCSV(etat) {
   for (const x of etat.variables || []) if (x.nom) ligne("variable", x.nom, x.valeur || "");
   for (const x of etat.secrets || []) if (x.variable) ligne("secret", x.variable, x.origine || "generee", x.porte || "aucune", x.utilisateur || "");
   for (const x of etat.fichiers || []) if (x.chemin) ligne("fichier", x.chemin, x.contenu || "");
-  ligne("partie", "question", "réponse (oui ou non)", "aide");
-  for (const c of COMPORTEMENTS) ligne("comportement", c.k, (etat.comportements || {})[c.k] || "", c.q);
-  ligne("partie", "question", "réponse, en clair", "question");
-  for (const x of QUESTIONS) ligne("question", x.k, (etat.reponses || {})[x.k] || "", x.q);
   ligne("partie", "type", "destination", "port", "authentification", "nom court", "variable de la clé");
   for (const f of etat.flux || []) {
     ligne("flux", f.type, f.destination || "", f.port || "", f.auth || "", f.nom || "", f.variable || "");
@@ -1868,7 +1883,7 @@ if (typeof document !== "undefined") (function () {
     { k: "port", titre: "Port", placeholder: "443" },
     { k: "auth", titre: "Authentification", type: "select", options: [["cle-api", "clé d'API"], ["aucune", "aucune"], ["autre", "autre (OAuth…)"]] },
     { k: "nom", titre: "Nom court", mono: true, placeholder: "ex. mistral" },
-    { k: "variable", titre: "Variable de la clé", mono: true, placeholder: "SCALEWAY_API_KEY" }
+    { k: "variable", titre: "Variable de la clé", mono: true, placeholder: "EXEMPLE_API_KEY" }
   ];
   const COL_ACTION = [
     { k: "description", titre: "Action, en clair", placeholder: "générer une réponse" },
@@ -1878,7 +1893,7 @@ if (typeof document !== "undefined") (function () {
   function dessinerFlux() {
     const boite = $("flux");
     boite.innerHTML = "";
-    if (!etat.flux.length) { boite.innerHTML = `<p class="vide">Aucun flux : déclarez au moins le service qu'appelle l'agent (« Ajouter un flux », ou « Ajouter un flux connu »).</p>`; return; }
+    if (!etat.flux.length) { boite.innerHTML = `<p class="vide">Aucun flux : déclarez au moins le service qu'appelle l'agent. Exemple : il utilise un modèle d'IA (Mistral) ? Choisissez-le dans « Ajouter un flux connu ». Un autre service ? « Ajouter un flux », avec son adresse et les appels qu'il fait (voir les réponses du fournisseur, étape 1).</p>`; return; }
     // une action sans flux connu est rattachée au premier flux (cas d'un import incomplet)
     for (const a of etat.actions) if (!etat.flux.some(f => String(f.id) === String(a.flux))) a.flux = etat.flux[0].id;
     boite.insertAdjacentHTML("beforeend", `<div class="entetes g-flux tete-flux" style="padding:0 11px">${COL_FLUX.map(c => `<span>${c.titre}</span>`).join("")}<span></span></div>`);
@@ -2007,7 +2022,7 @@ if (typeof document !== "undefined") (function () {
 
     // Étapes : chaque point bloquant appartient à une étape (d'après le début de son libellé)
     const PAR_ETAPE = {
-      1: ["nom de l'agent", "version", "image", "commande", "empreinte", "limite", "lecture", "dossier de travail"],
+      1: ["nom de l'agent", "version", "image", "commande", "nom du .tar", "empreinte", "limite", "lecture", "dossier de travail"],
       2: ["flux", "aucun flux", "action"],
       3: ["variable", "secret", "fichier", "comportement"]
     };
@@ -2033,7 +2048,7 @@ if (typeof document !== "undefined") (function () {
     $("res-limites").textContent = `mémoire ${a.memoire || "?"}, ${a.cpu || "?"} processeur(s), ${a.processus || "?"} processus, /tmp ${a.tmp || "?"}`;
     $("res-lecture").textContent = etat.lecture.length ? `${etat.lecture.length} chemin${etat.lecture.length > 1 ? "s" : ""}` : "aucun";
     // Une partie repliée qui contient une erreur s'ouvre d'elle-même
-    if (touches.size && ["empreinte"].some(c => r.agent[c] && r.agent[c].niveau === V.ERREUR)) $("d-livraison").open = true;
+    if (touches.size && ["fichier", "empreinte"].some(c => r.agent[c] && r.agent[c].niveau === V.ERREUR)) $("d-livraison").open = true;
     if (["memoire", "cpu", "processus", "tmp"].some(c => r.agent[c] && (r.agent[c].niveau === V.ERREUR || r.agent[c].niveau === V.INTERDIT))) $("d-limites").open = true;
 
     // Champs du .tar, commandes, YAML, technique
@@ -2061,6 +2076,18 @@ if (typeof document !== "undefined") (function () {
     $("vm-dispo").textContent = cap ? `${cap.dispo} Mo pour les agents (réserve système ${cap.reserve} Mo)` : "à renseigner";
     const nRep = COMPORTEMENTS.filter(x => etat.comportements[x.k]).length + QUESTIONS.filter(x => String(etat.reponses[x.k] || "").trim()).length;
     $("etiq-questions").textContent = `${nRep} / ${COMPORTEMENTS.length + QUESTIONS.length} réponses`;
+    // Étape 1 : seulement ce que le fournisseur a répondu, à lire avant de remplir (le questionnaire complet est à l'étape 3)
+    const dites = QUESTIONS.filter(x => String(etat.reponses[x.k] || "").trim());
+    const oui = COMPORTEMENTS.filter(x => etat.comportements[x.k] === "oui");
+    $("resume-reponses").classList.toggle("cache", !dites.length && !oui.length);
+    $("resume-reponses").innerHTML = (dites.length || oui.length) ? `<b>Ce que le fournisseur a répondu</b> <span class="note">(à lire avant de remplir ; tout le questionnaire est à l'étape 3)</span><dl>`
+      + dites.map(x => `<dt>${echap(x.q)}</dt><dd>${echap(etat.reponses[x.k])}</dd>`).join("")
+      + (oui.length ? `<dt>Ce qu'il fait</dt><dd>${oui.map(x => echap(x.q.replace(/\s*\(.*$/, ""))).join(" ; ")}</dd>` : "") + "</dl>" : "";
+    // Étape 2 : les réponses qui servent à déclarer les flux (adresses, LLM, routes)
+    const pourFlux = dites.filter(x => ["destinations", "llm", "routes", "bases"].includes(x.k));
+    $("resume-reponses-2").classList.toggle("cache", !pourFlux.length);
+    $("resume-reponses-2").innerHTML = pourFlux.length ? `<b>Ce que le fournisseur a répondu</b> <span class="note">(pour déclarer les flux)</span><dl>`
+      + pourFlux.map(x => `<dt>${echap(x.q)}</dt><dd>${echap(etat.reponses[x.k])}</dd>`).join("") + "</dl>" : "";
   }
 
   // ---------------------------------------------------------------- Flux connus (gardés dans ce navigateur)
@@ -2206,7 +2233,7 @@ if (typeof document !== "undefined") (function () {
     telechargerTexte(`${etat.agent.agent || "agent"}-SAGE.csv`, exporterCSV(etat), "text/csv;charset=utf-8");
     dire("Fiche exportée en CSV : le fournisseur la complète dans Excel, puis « Importer (.yaml ou .csv) ».");
   });
-  $("b-gabarit").addEventListener("click", () => telechargerTexte("gabarit-agent-SAGE.csv", GABARIT_CSV, "text/csv;charset=utf-8"));
+  for (const b of ["b-gabarit", "b-gabarit-accueil"]) $(b).addEventListener("click", () => telechargerTexte("gabarit-agent-SAGE.csv", GABARIT_CSV, "text/csv;charset=utf-8"));
   $("b-docker").addEventListener("click", () => { $("d-docker").open = true; $("d-docker").scrollIntoView({ block: "start", behavior: "smooth" }); $("docker-run").focus({ preventScroll: true }); });
   $("traduire-docker").addEventListener("click", () => {
     const res = depuisDockerRun($("docker-run").value);

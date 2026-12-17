@@ -8,6 +8,8 @@
 
 source "$(dirname "$0")/commun.sh"
 exiger_root
+# Au démarrage, un service par agent tourne en même temps : attendre le verrou d'iptables au lieu d'échouer
+iptables() { command iptables -w 10 "$@"; }
 charger_config
 charger_appli "${1:-}"
 

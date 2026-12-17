@@ -145,4 +145,33 @@ egal "tous vide" "$( (confirmer_tous tout "x" < /dev/null && echo CONTINUE) 2>&1
   [ "$echecs" -eq 0 ]
 ) || echecs=$((echecs + 1))
 
+# Noms piégés posés par un agent : jamais un autre chemin que le sien (journaux, ménage de nuit)
+(
+  uid_hote() { id -u; }   # tests lancés en root : setpriv vers root
+  DONNEES="$T/donnees"; mkdir -p "$DONNEES/x /etc/sage" "$DONNEES/log"
+  touch -d '1 hour ago' "$T/repere"
+  echo a > "$DONNEES/log/vrai.log"; echo b > "$DONNEES/x /etc/sage/piege.log"; echo c > "$DONNEES/log/"$'a\nb.log'
+  ln -s /etc/passwd "$DONNEES/log/lien.log"
+  L="$(journaux_agent "$T/repere")"
+  contient "journal réel" "$L" "$DONNEES/log/vrai.log"
+  contient "espace : chemin entier" "$L" "$DONNEES/x /etc/sage/piege.log"
+  egal "ni retour à la ligne ni lien" "$(grep -c . <<<"$L")" 2
+  egal "rien lu hors de /app/data" "$(lire "$DONNEES/x /etc/sage/piege.log")" b
+
+  VARLOG_DIR="$T/vlog"; mkdir -p "$VARLOG_DIR/agent/audit/"$'vieux\netc' "$VARLOG_DIR/agent/audit/récent" "$VARLOG_DIR/deploiements"
+  touch -d '40 days ago' "$VARLOG_DIR/agent/audit/"$'vieux\netc'
+  mkdir -p "$T/cwd/etc"; cd "$T/cwd" || exit 1
+  egal "un seul chemin" "$(preuves_anciennes 30 | tr -cd '\0' | wc -c)" 1
+  preuves_anciennes 30 | xargs -r -0 rm -rf --
+  egal "le dossier piégé supprimé" "$(ls "$VARLOG_DIR/agent/audit")" récent
+  [ -d "$T/cwd/etc" ] || { echo "  ÉCHEC ménage : un dossier hors des preuves a été supprimé"; exit 1; }
+
+  jeton_sur "sk-Abc_1.2~3+4/5=" || { echo "  ÉCHEC jeton normal refusé"; exit 1; }
+  for mal in 'a"b' 'a$b' 'a;b' 'a b' 'a|b'; do ! jeton_sur "$mal" || { echo "  ÉCHEC jeton accepté : $mal"; exit 1; }; done
+  export AGENT_SECRETS="A:generee:aucune:;JETON:saisie:bearer:"
+  egal "porte du secret" "$(porte_secret JETON)" bearer
+  egal "porte par défaut" "$(porte_secret AUTRE)" aucune
+  [ "$echecs" -eq 0 ]
+) || echecs=$((echecs + 1))
+
 [ "$echecs" -eq 0 ] && echo "commun.sh : tests OK" || { echo "commun.sh : $echecs échec(s)"; exit 1; }
