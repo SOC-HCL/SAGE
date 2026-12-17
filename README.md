@@ -6,6 +6,8 @@ N'importe quel agent ou application d'IA, quelle que soit sa technologie, du mom
 
 **note**: Ce repo est actuellement en français. Une version anglaise est actuellement en cours d'élaboration dans la branche SAGE_EN.
 
+**note**: Un agent IA de code a été utilisé pour ce développement. Bien que le code ai été revu par des humains et qu'il ai été testé en préproduction par les HCL, il n'a pas encore fait l'objet d'un test d'intrusion ou d'une revue de code focalisée sur le sécurité. N'utilisez pas ce code sur des serveurs exposés sur internet.
+
 ## La règle du kit
 
 | Où | Quoi | On y touche ? |
