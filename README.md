@@ -4,6 +4,8 @@ Commande, dossiers et images : `sage`. Documentation complète : le Guide et le 
 
 N'importe quel agent ou application d'IA, quelle que soit sa technologie, du moment qu'il est livré en image Docker (avec ou sans shell) : SAGE n'exécute rien dans l'image du fournisseur, l'agent démarre directement sous nono.
 
+**note**: Ce repo est actuellement en français. Une version anglaise est actuellement en cours d'élaboration dans la branche SAGE_EN.
+
 ## La règle du kit
 
 | Où | Quoi | On y touche ? |
