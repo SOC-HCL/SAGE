@@ -1,61 +1,61 @@
-# Secure Agent Guarded Environment (SAGE) — le bac à sable pour agents d’IA tiers (Docker isolé + nono + pare-feu)
+# Secure Agent Guarded Environment (SAGE) - Sandbox for Third-Party AI Agents (isolated Docker + nono + firewall)
 
-Commande, dossiers et images : `sage`. Documentation complète : le Guide et le Tutoriel (documents Word du projet).
+Command, folders, and images: `sage`. Complete documentation: the project Guide and Tutorial (Word documents).
 
 **TL:DR:**
-SAGE est une sandbox destinée aux agents IA. Elle se base sur des briques de sandboxing existantes (NONO.sh, Docker) et permet un niveau d'abstraction supplémentaire afin de faciliter leur mise en oeuvre.
-Le fournisseur de l'agent rempli un page HTML et fourni une image Docker de l'agent. La page HTML est utilisée pour configurer automatiquement les droits de l'agent. L'agent s'execute dans la sandbox et la sandbox bloque tout ce qui n'est pas autorisé.
-N'importe quel agent ou application d'IA, quelle que soit sa technologie, du moment qu'il est livré en image Docker (avec ou sans shell) est compatible avec SAGE. SAGE n'exécute rien dans l'image du fournisseur, l'agent démarre directement sous nono.
+SAGE is a sandbox intended for AI agents. It builds on existing sandboxing components (NONO.sh and Docker) and provides an additional abstraction layer to simplify their use.
+The agent provider fills out an HTML page and supplies a Docker image of the agent. The HTML page is used to configure the agent's permissions automatically. The agent runs in the sandbox, and the sandbox blocks anything that is not authorized.
+Any AI agent or application, regardless of its technology, is compatible with SAGE as long as it is delivered as a Docker image (with or without a shell). SAGE does not execute anything in the provider's image; the agent starts directly under nono.
 
-**note**: Ce repo est actuellement en français. Une version anglaise est actuellement en cours d'élaboration dans la branche SAGE_EN.
+**Note:** This repository is currently in French. An English version is being prepared in the SAGE_EN branch.
 
-**note**: Un agent IA de code a été utilisé pour ce développement. Bien que le code ai été revu par des humains et qu'il ai été testé en préproduction par les HCL, il n'a pas encore fait l'objet d'un test d'intrusion ou d'une revue de code focalisée sur le sécurité. N'utilisez pas ce code sur des serveurs exposés sur internet.
+**Note:** An AI coding agent was used for this development. Although the code has been reviewed by humans and tested in HCL preproduction environments, it has not yet undergone a penetration test or a security-focused code review. Do not use this code on servers exposed to the internet.
 
-## La règle du kit
+## Kit rules
 
-| Où | Quoi | On y touche ? |
+| Location | Purpose | Is it modified? |
 |---|---|---|
-| `/opt/sage/` | **le kit** (ce dossier) | **jamais** : remplacé en bloc à chaque mise à jour |
-| `/etc/sage/sage.conf` | les réglages de la VM (mode test/prod, applis, versions) | **oui**, c'est là qu'on règle |
-| `/etc/sage/apps/<appli>.yaml` | **la fiche** d'un agent (image, limites, lecture, flux, actions) | **oui**, c'est la seule entrée par agent |
-| `/etc/sage/apps/<appli>.env` | les réglages de l'appli, **générés** depuis la fiche par `sage generer` | non (on modifie la fiche) |
-| `/etc/sage/secrets/<appli>/` | les clés, une par flux | seulement via `sudo sage cle <appli> [flux]` |
-| `/etc/sage/secrets/<appli>.agent/` | les secrets **propres** à l'agent (son mot de passe…) | seulement via `sudo sage secret <appli> …` |
-| `/etc/sage/apps/<appli>.fichiers/` | les fichiers de configuration de la fiche, **générés** | non (on modifie la fiche) |
-| `/etc/sage/porte/` | la porte d'entrée : clés d'accès, certificat, configuration générée | via `sudo sage acces` et `sudo sage certificat` |
-| `/var/lib/sage/<appli>/` | données de l'appli + fichiers générés (profil nono) | non (le kit s'en occupe) |
-| `/var/log/sage/` | journaux : déploiements, audit nono, rapports | lecture (SOC) |
+| `/opt/sage/` | **the kit** (this directory) | **never**: replaced wholesale on every update |
+| `/etc/sage/sage.conf` | VM settings (test/prod mode, applications, versions) | **yes**, this is where settings are configured |
+| `/etc/sage/apps/<appli>.yaml` | **the agent definition** (image, limits, read access, flows, actions) | **yes**, it is the only entry point per agent |
+| `/etc/sage/apps/<appli>.env` | application settings, **generated** from the definition by `sage generer` | no (modify the definition) |
+| `/etc/sage/secrets/<appli>/` | keys, one per flow | only through `sudo sage cle <appli> [flux]` |
+| `/etc/sage/secrets/<appli>.agent/` | secrets **specific** to the agent (its password, etc.) | only through `sudo sage secret <appli> …` |
+| `/etc/sage/apps/<appli>.fichiers/` | configuration files for the definition, **generated** | no (modify the definition) |
+| `/etc/sage/porte/` | entry gate: access keys, certificate, generated configuration | through `sudo sage acces` and `sudo sage certificat` |
+| `/var/lib/sage/<appli>/` | application data and generated files (nono profile) | no (managed by the kit) |
+| `/var/log/sage/` | logs: deployments, nono audit, reports | read (SOC) |
 
-## Installer (VM neuve) ou mettre à jour
+## Install (new VM) or update
 
 ```bash
-# Depuis le PC Windows : glisser sage.zip sur outils/envoyer-sur-la-vm.bat (clé SSH ou mot de passe),
-# ou à la main : scp [-i <clé SSH>] sage.zip <compte>@<VM>:~ ; puis sur la VM :
-sudo apt-get update && sudo apt-get install -y unzip   # une seule fois
+# From the Windows PC: drag sage.zip onto outils/envoyer-sur-la-vm.bat (SSH key or password),
+# or manually: scp [-i <SSH key>] sage.zip <account>@<VM>:~ ; then on the VM:
+sudo apt-get update && sudo apt-get install -y unzip   # once
 sudo rm -rf /opt/sage.ancien
-[ -d /opt/sage ] && sudo mv /opt/sage /opt/sage.ancien  # mise à jour : garder l'ancien kit
+[ -d /opt/sage ] && sudo mv /opt/sage /opt/sage.ancien  # update: keep the previous kit
 sudo unzip -q ~/sage.zip -d /opt && rm ~/sage.zip
-sudo bash /opt/sage/sage tout test         # une seule fois, VM neuve ; ensuite (et après une mise à jour) : sudo sage tout
+sudo bash /opt/sage/sage tout test         # once, new VM; afterward (and after an update): sudo sage tout
 ```
 
-Ensuite, la commande est disponible partout : `sudo sage <action>` (voir `sudo sage aide`).
-Une mise à jour du kit ne touche ni aux réglages, ni aux clés, ni aux données, ni aux journaux.
-Pour enlever SAGE de la VM (repartir propre) : `sudo sage desinstaller` (sauvegarde dans /root d'abord ; Docker et les images des fournisseurs sont gardés).
+The command is then available everywhere: `sudo sage <action>` (see `sudo sage aide`).
+An update of the kit does not modify settings, keys, data, or logs.
+To remove SAGE from the VM (return to a clean state): `sudo sage desinstaller` (first save a backup under /root; Docker and provider images are kept).
 
-## Déployer un agent
+## Deploy an agent
 
-1. **La fiche** : remplie dans la page `page/fiche-agent.html` (ouverte dans un navigateur, sans installation), ou par le gabarit `page/gabarit-agent-SAGE.csv` importé dans la page. La page vérifie chaque champ et produit la fiche `<agent>.yaml`.
-2. **L'image** : livrée par le fournisseur en fichier (`docker save`, ou `podman save --format docker-archive` → `.tar`, avec son empreinte SHA-256 transmise à part) ou disponible dans un registre.
-3. **Sur la VM**, une seule commande :
+1. **The definition**: complete it on `page/fiche-agent.html` (open in a browser, no installation), or use the `page/gabarit-agent-SAGE.csv` template imported into the page. The page validates every field and produces the `<agent>.yaml` definition.
+2. **The image**: supplied by the provider as a file (`docker save`, or `podman save --format docker-archive` → `.tar`, with its SHA-256 digest supplied separately) or available in a registry.
+3. **On the VM**, use one command:
 
 ```bash
-sudo sage ajouter ~/mon-agent.yaml --image ~/mon-agent.tar --empreinte <sha256 donné par le fournisseur>
-sudo sage lancer mon-agent                 # agent « à la demande » : le lancer une fois dans son bac à sable
+sudo sage ajouter ~/mon-agent.yaml --image ~/mon-agent.tar --empreinte <sha256 supplied by the provider>
+sudo sage lancer mon-agent                 # on-demand agent: launch it once in its sandbox
 ```
 
-`ajouter` vérifie la fiche et l'empreinte, charge l'image, génère les réglages, dépose les clés (clé de démo en mode test), déploie et lance le contrôle : à la fin, « LE BAC À SABLE TIENT ».
+`ajouter` validates the definition and digest, loads the image, generates settings, installs the keys (demo key in test mode), deploys and launches the control: at the end, "LE BAC À SABLE TIENT".
 
-Exemple de fiche, avec deux API et un dossier à lire :
+Example definition with two APIs and a directory to read:
 
 ```yaml
 agent: assistant-cr
@@ -64,21 +64,21 @@ image: fournisseur/assistant-cr:1.0
 commande: "/usr/bin/python3 /app/main.py"
 permanent: non
 
-ressources:              # limites que l'agent ne peut pas dépasser
+ressources:              # limits the agent must not exceed
   memoire: 2g
   cpu: 2
   processus: 256
   tmp: 256m
 
-lecture:                 # facultatif : dossiers lus en plus de /app (lecture seule, revue SOC)
+lecture:                 # optional: directories read in addition to /app (read-only, SOC review)
   - /etc/python3.11
 
-flux:                    # le 1er est le flux principal (en général le LLM)
-  - nom: scaleway        # l'agent reçoit SCALEWAY_BASE_URL (le relais de nono)
+flux:                    # the 1st is the main flow (usually the LLM)
+  - nom: scaleway        # the agent receives SCALEWAY_BASE_URL (the nono relay)
     vers: https://api.scaleway.ai
     authentification: cle-api
     variable: SCALEWAY_API_KEY
-    actions:             # seuls ces appels passent
+    actions:             # only these calls pass
       - POST /v1/chat/completions
   - nom: mistral
     vers: https://api.mistral.ai
@@ -88,111 +88,111 @@ flux:                    # le 1er est le flux principal (en général le LLM)
       - POST /v1/chat/completions
 ```
 
-Chaque flux a sa propre clé, rangée dans `/etc/sage/secrets/<agent>/<nom du flux>` et jamais lisible par l'agent : nono l'ajoute lui-même aux appels permis. Vraies clés : `sudo sage cle <agent>` (toutes, l'une après l'autre) ou `sudo sage cle <agent> <flux>`, puis `sudo sage deployer <agent>`.
+Each flow has its own key, stored in `/etc/sage/secrets/<agent>/<nom du flux>` and never readable by the agent: nono adds it itself to permitted calls. Real keys: `sudo sage cle <agent>` (all of them, one after another) or `sudo sage cle <agent> <flux>`, then `sudo sage deployer <agent>`.
 
-## Un vrai agent : sa configuration
+## A real agent: its configuration
 
-Les agents du marché (opencode, OpenClaw, Hermes, Goose…) ont besoin de quatre choses de plus, toutes dans la fiche :
+Market agents (opencode, OpenClaw, Hermes, Goose, etc.) need four additional items, all in the definition:
 
 ```yaml
-travail: /app/data/travail          # dossier courant de l'agent (toujours sous /app/data)
+travail: /app/data/travail          # agent working directory (always under /app/data)
 
-variables:                          # réglages non secrets, donnés au programme de l'agent SEUL (nono : set_vars)
-  HOME: /app/data                   # son état part dans /app/data au lieu de /root
+variables:                          # non-secret settings, passed to the agent program only (nono: set_vars)
+  HOME: /app/data                   # its state is kept under /app/data instead of /root
   XDG_CONFIG_HOME: /app/data/config
-  XDG_STATE_HOME: /app/data/state   # sans effet sur l'audit de nono
+  XDG_STATE_HOME: /app/data/state   # no effect on the nono audit
 
-secrets:                            # son propre mot de passe : nom seul, valeur créée sur la VM
+secrets:                            # its own password: name only, value created on the VM
   - variable: OPENCODE_PASSWORD
-    origine: generee                # ou saisie (sudo sage secret …)
-    porte: basic                    # la porte d'entrée l'ajoute à chaque requête (basic ou bearer)
+    origine: generee                # or saisie (sudo sage secret …)
+    porte: basic                    # the entry gate adds this to every request (basic or bearer)
     utilisateur: opencode
 
-fichiers:                           # configuration posée en LECTURE SEULE dans le bac à sable
+fichiers:                           # configuration placed in READ-ONLY mode inside the sandbox
   - chemin: /etc/opencode/opencode.json
     contenu: |
       { "update": "disable", "providers": { "scaleway": { "settings": { "baseURL": "{env:SCALEWAY_BASE_URL}/v1" } } } }
 ```
 
-Refusés par la fiche : une variable qui ressemble à un secret, qui règle le bac à sable (PATH, proxy, LD_*, NONO_*) ou qui ouvre
-Docker ; un fichier dans `/app`, dans une zone système ou qui contient une clé ; un dossier de travail hors de `/app/data` ;
-un comportement déclaré « oui » que le bac à sable bloquerait de toute façon (installations, mises à jour, télémétrie, conteneurs).
-Les variables et secrets ne sont jamais donnés à nono lui-même : `HOME` de l'agent ne change rien au bac à sable.
+The definition rejects: a variable that resembles a secret, that configures the sandbox (PATH, proxies, LD_*, NONO_*), or enables
+Docker; a file under `/app`, in a system area, or containing a key; a working directory outside `/app/data`;
+or behavior declared "yes" that the sandbox would block anyway (installations, updates, telemetry, containers).
+Variables and secrets are never passed to nono itself: the agent's `HOME` does not change the sandbox.
 
-## Admettre un nouvel agent, pas à pas
+## Onboard a new agent, step by step
 
-C'est la méthode suivie pour opencode, valable pour tout agent :
+This is the method followed for opencode and applies to every agent:
 
-1. **Recevoir** du fournisseur l'image (`.tar`), son empreinte par un autre canal, et le gabarit CSV rempli
-   (bouton « Gabarit fournisseur » de la page) — ou au moins la commande `docker run` de sa documentation.
-2. **Pré-remplir** la fiche dans la page : importer le CSV, ou « Depuis une commande docker run » (la page traduit
-   `-p`, `-e`, `-v`, `--entrypoint`… et liste ce qu'il reste à faire), ou partir de l'exemple le plus proche.
-3. **Compléter** ce que la page signale : version figée, routes de l'API, état rangé dans `/app/data`, modèle fixé sur
-   le LLM de SAGE, mises à jour et télémétrie coupées. Les questions au fournisseur (en clair) disent où regarder.
-4. **Déployer en test** : `sudo sage ajouter` (commandes données par la page). Attendu : « LE BAC À SABLE TIENT ».
-5. **S'en servir** comme les utilisateurs le feront, puis `sudo sage journaux <agent>` : la fin dit ce que le bac à sable a
-   refusé et quoi faire.
-6. **Corriger la fiche, jamais le bac à sable** : couper dans la configuration de l'agent ce dont il n'a pas besoin,
-   déclarer ce qui est légitime (revue SOC), redéployer.
-7. **Garder** la fiche finale : elle sert d'exemple au prochain agent du même genre (`page/exemples/`).
+1. **Receive** the image (`.tar`) from the provider, its digest through another channel, and the completed CSV template
+   ("Gabarit fournisseur" button on the page), or at minimum the `docker run` command from its documentation.
+2. **Pre-fill** the definition on the page: import the CSV, or use "Depuis une commande docker run" (the page translates
+   `-p`, `-e`, `-v`, `--entrypoint`, etc. and lists what remains to be done), or start from the closest example.
+3. **Complete** what the page flags: pinned version, API routes, state stored in `/app/data`, model fixed to
+   SAGE's LLM, updates and telemetry disabled. Plain-language questions for the provider indicate where to look.
+4. **Deploy in test mode**: `sudo sage ajouter` (commands provided by the page). Expected: "LE BAC À SABLE TIENT".
+5. **Use it** as users will, then run `sudo sage journaux <agent>`: the end of the output says what the sandbox
+   denied and what to do.
+6. **Correct the definition, never the sandbox**: disable unnecessary agent configuration,
+   declare legitimate behavior (SOC review), and redeploy.
+7. **Keep** the final definition: it will serve as an example for the next agent of the same kind (`page/exemples/`).
 
-Les exemples du menu de la page, tous prouvés sur une VM SAGE : démonstration avec Mistral (agent-chat), tâche simple
-(agent-test), service interrogé (agent-interroge), agent de code interrogé (opencode). `page/exemples/` garde aussi
-deux fiches de test du kit : deux API (agent-deux-api) et image sans shell (agent-sans-shell).
+The examples in the page menu have all been proven on a SAGE VM: Mistral demo (agent-chat), simple task
+(agent-test), queried service (agent-interroge), and queried code agent (opencode). `page/exemples/` also contains
+two kit test definitions: two APIs (agent-deux-api) and a shell-less image (agent-sans-shell).
 
-Point à vérifier au premier de ces agents : l'agent reçoit l'adresse du relais de nono dans `<NOM>_BASE_URL`. Un agent qui
-se règle par un fichier compose lui-même l'adresse (opencode : `{env:SCALEWAY_BASE_URL}/v1`) ; un agent qui ne lit
-qu'une variable toute faite (`OPENAI_BASE_URL`, `LLM_BASE_URL`…) pourra demander une petite évolution du kit.
+One thing to verify with the first of these agents: the agent receives the nono relay address in `<NOM>_BASE_URL`. An agent
+that is configured through a file builds the address itself (opencode: `{env:SCALEWAY_BASE_URL}/v1`); an agent that only reads
+a ready-made variable (`OPENAI_BASE_URL`, `LLM_BASE_URL`, etc.) may require a small update to the kit.
 
-## La capacité de la VM
+## VM capacity
 
-Les limites des agents ne dépassent jamais la VM. À `deployer` (et donc `ajouter`), le kit vérifie l'agent (mémoire ≤ RAM −
-réserve système, cpu ≤ processeurs de la VM) et la somme des agents permanents ; à `lancer`, `demarrer` et `controler`, ce
-qui tourne déjà plus ce qu'on lance. Si ça ne tient pas : **refus avant de toucher à quoi que ce soit**, avec un message
-clair. Réserve : `RESERVE_SYSTEME_MO` dans `sage.conf` (vide = 1 Go, ou 25 % de la RAM). `sudo sage etat` affiche la capacité.
-La fiche borne aussi : processus ≤ 399 (l'agent infiltré en lance 400 : X06), /tmp ≤ moitié de la mémoire.
+Agent limits must never exceed VM capacity. At `deployer` (and therefore `ajouter`), the kit checks the agent (memory <= RAM -
+system reserve, CPU <= VM processors) and the sum of permanent agents; at `lancer`, `demarrer`, and `controler`, it checks
+what is already running plus what is being launched. If it cannot fit: **refuse before changing anything**, with a clear message.
+Reserve: `RESERVE_SYSTEME_MO` in `sage.conf` (empty = 1 GB, or 25% of RAM). `sudo sage etat` displays capacity.
+The definition also sets limits: processes <= 399 (if the compromised agent launches 400: X06), `/tmp` <= half of memory.
 
-## Des journaux lisibles
+## Readable logs
 
-`sage lancer`, `demarrer` et `journaux` traduisent les messages de nono en français. Quand un agent s'arrête en erreur, le kit
-affiche la fin des journaux que l'agent a écrits lui-même dans `/app/data` et **la cause probable en clair** (port non
-déclaré, écriture hors de `/app/data`, destination ou action non déclarée, mémoire, processus, clé refusée).
-`sage journaux <agent>` montre aussi le dernier lancement d'un agent à la demande et finit par **ce que le bac à sable a
-refusé** : chaque destination refusée, avec quoi faire. Si l'agent n'en a pas besoin (catalogue de modèles, mises à
-jour, télémétrie, modèle hébergé par l'éditeur), on le coupe dans sa configuration ; s'il en a besoin, on la déclare
-comme flux dans la fiche. On adapte l'usage de l'agent, jamais le bac à sable.
+`sage lancer`, `demarrer`, and `journaux` translate nono messages into French. When an agent stops with an error, the kit
+displays the end of the logs that the agent wrote itself in `/app/data` and **the probable clear-text cause** (undeclared
+port, write outside `/app/data`, undeclared destination or action, memory, process, denied key).
+`sudo sage journaux <agent>` also shows the latest launch of an on-demand agent and ends with **what the sandbox
+denied**: each denied destination, with recommended action. If the agent does not need it (model catalog, updates,
+telemetry, or a model hosted by the publisher), disable it in the agent configuration; if it needs it, declare it
+as a flow in the definition. Adapt the agent's usage, never the sandbox.
 
-## Un agent interrogé : la porte d'entrée
+## A queried agent: the entry gate
 
-Un agent appelé par des utilisateurs ou des applications déclare un **flux entrant** (un seul, agent permanent) :
+An agent called by users or applications declares an **incoming flow** (only one, for a permanent agent):
 
 ```yaml
   - nom: utilisateurs
-    entrant: 8080              # port d'écoute de l'agent dans son bac à sable
-    authentification: cle-api  # clé d'accès exigée par la porte
+    entrant: 8080              # port on which the agent listens in its sandbox
+    authentification: cle-api  # access key required by the gate
     actions:
       - POST /v1/resume
 ```
 
-Personne ne joint le bac à sable directement : tous les appels passent par la **porte d'entrée** de la VM, le conteneur `sage-porte`
-(nginx sans root, une par VM, créé à l'étape 60). Adresse : `https://<VM>:8443/<agent>/<chemin>`, avec l'en-tête
-`Authorization: Bearer <clé d'accès>`. Sans clé ou mauvaise clé : 401 ; méthode non déclarée : 403 ; chemin non déclaré : 404.
+No one connects directly to the sandbox: all calls pass through the VM **entry gate**, the `sage-porte` container
+(rootless nginx, one per VM, created in step 60). Address: `https://<VM>:8443/<agent>/<chemin>`, with the
+`Authorization: Bearer <clé d'accès>` header. Without a key or with a wrong key: 401; undeclared method: 403; undeclared path: 404.
 
 ```bash
-sudo sage acces assistant-cr                  # adresse, actions et clé d'accès à donner à l'appelant
-sudo sage acces assistant-cr --nouvelle-cle   # changer la clé d'accès
-sudo sage certificat ~/sage.crt ~/sage.key    # certificat de l'établissement (sinon : auto-signé)
-sudo docker ps                                # les conteneurs qui tournent : bacs à sable sage-…, porte sage-porte
-sudo docker logs sage-porte                   # tous les appels reçus par la porte
+sudo sage acces assistant-cr                  # address, actions, and access key to give to the caller
+sudo sage acces assistant-cr --nouvelle-cle   # change the access key
+sudo sage certificat ~/sage.crt ~/sage.key    # organization certificate (otherwise: self-signed)
+sudo docker ps                                # running containers: sage-... sandboxes, sage-porte gate
+sudo docker logs sage-porte                   # all calls received by the gate
 ```
 
-## Et les bases de données ?
+## What about databases?
 
-SAGE ne connecte jamais un agent directement à une base de données. Un agent qui a besoin de ces données passe par
-l'**API** (le service web HTTPS) de l'application qui les détient, déclarée comme n'importe quel flux sortant : son
-adresse, une clé réservée à l'agent (déposée avec `sudo sage cle`, jamais visible par l'agent) et les appels permis,
-un par un. Une fiche qui déclare une base (`base:`) est refusée, avec cette consigne ; dans la page, l'API se déclare
-avec « Ajouter un flux ».
+SAGE never connects an agent directly to a database. An agent that needs this data passes through
+the **API** (HTTPS web service) of the application that holds it, declared like any outgoing flow: its
+address, a key reserved for the agent (installed with `sudo sage cle`, never visible to the agent), and the permitted calls,
+one by one. A definition that declares a database (`base:`) is rejected with this instruction; on the page, the API is declared
+with "Ajouter un flux".
 
 ```yaml
   - nom: rh
@@ -203,83 +203,83 @@ avec « Ajouter un flux ».
       - GET /api/v1/dossiers/*
 ```
 
-Pourquoi : rien de plus à exploiter ni à maintenir sur la VM (ni relais, ni base, ni sauvegarde), et c'est l'équipe
-de l'application qui garde la main sur ce que la clé permet ; SAGE, lui, filtre chaque appel et le trace.
+Why: nothing more to exploit or maintain on the VM (no relay, database, or backup), and the application team
+retains control over what the key permits; SAGE itself filters and traces every call.
 
-## Les actions (détail : `sudo sage aide <action>`)
+## Actions (details: `sudo sage aide <action>`)
 
 ```
-INSTALLER LA VM
-sudo sage tout [test|prod]           installer + déployer toutes les applis + les contrôler
-sudo sage verifier [test|prod]       vérifier la VM (ne modifie rien)
-sudo sage installer [test|prod]      réglages, Docker, isolation, rotation des journaux (00, 10, 20)
+INSTALL THE VM
+sudo sage tout [test|prod]           install and deploy all applications and run controls
+sudo sage verifier [test|prod]       verify the VM (does not modify anything)
+sudo sage installer [test|prod]      settings, Docker, isolation, log rotation (00, 10, 20)
 
-TENIR LA VM À JOUR
-sudo sage versions                   ce qui est installé et ce qui est disponible (ne modifie rien)
+KEEP THE VM UP TO DATE
+sudo sage versions                   show what is installed and available (does not modify anything)
 sudo sage maj [--sans-systeme] [--sans-nono] [--sans-porte]
-                                    Debian, Docker, nono, nginx de la porte ; reconstruire et contrôler tous les bacs à sable ;
-                                    retour aux versions précédentes si un bac à sable ou la porte ne tient plus
+                                    Debian, Docker, nono, entry-gate nginx; rebuild and control every sandbox;
+                                    roll back to previous versions if a sandbox or the gate no longer holds
 
-GÉRER LES APPLIS
+MANAGE APPLICATIONS
 sudo sage ajouter <fiche.yaml> [--image <fichier.tar>] [--empreinte <sha256>]
-                                    tout en une commande : image, fiche, generer, clés, deployer, controler
-sudo sage generer <appli>            fabriquer les réglages <appli>.env à partir de la fiche <appli>.yaml
-sudo sage cle <appli> [flux]         déposer ou changer les clés d'API (une par flux) : saisie masquée
+                                    everything in one command: image, definition, generer, keys, deployer, controler
+sudo sage generer <appli>            generate the <appli>.env settings from the <appli>.yaml definition
+sudo sage cle <appli> [flux]         install or change API keys (one per flow): masked input
 sudo sage secret <appli> [VAR] [--nouveau|--afficher]
-                                    les secrets propres à l'agent (son mot de passe…)
-sudo sage deployer [appli…]          construire, pare-feu, lancer (30, 40, 50 ; 60 = la porte)
-                                    — sans nom : toutes
-sudo sage lancer <appli>             lancer une fois un agent « à la demande » et voir ce qu'il affiche
-sudo sage demarrer|arreter <appli>   démarrer / arrêter une appli (rien n'est supprimé)
-sudo sage retirer <appli>            retirer une appli (garde fiche, clés, données, journaux)
-sudo sage nouvelle-appli <nom>       sans fiche : créer des réglages vides à remplir à la main
+                                    secrets specific to the agent (its password, etc.)
+sudo sage deployer [appli…]          build, firewall, launch (30, 40, 50; 60 = the gate)
+                                    — without a name: all
+sudo sage lancer <appli>             launch an on-demand agent once and show its output
+sudo sage demarrer|arreter <appli>   start / stop an application (nothing is deleted)
+sudo sage retirer <appli>            remove an application (keeps its definition, keys, data, and logs)
+sudo sage nouvelle-appli <nom>       without a definition: create empty settings to fill in manually
 sudo sage acces <appli> [--nouvelle-cle]
-                                    agent interrogé : adresse par la porte d'entrée, actions, clé d'accès
-sudo sage certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par votre autorité de certification)
+                                    queried agent: entry-gate address, actions, access key
+sudo sage certificat <cert> <cle>    install the entry-gate certificate (provided by your certificate authority)
 
-OBSERVER ET PROUVER
-sudo sage etat                       tableau de bord (agents, porte d'entrée, certificat)
-sudo docker ps                      les conteneurs qui tournent
-sudo sage journaux <appli> [lignes]  ce que l'appli affiche, ses propres journaux, son dernier lancement
-sudo sage traces <appli>             refus du pare-feu, sessions nono, appels de la porte, rapports, déploiements
-sudo sage diagnostic-flux <agent> [flux]   vérifier pas à pas les flux sortants de l'agent (les services qu'il appelle)
+OBSERVE AND DEMONSTRATE
+sudo sage etat                       dashboard (agents, entry gate, certificate)
+sudo docker ps                       running containers
+sudo sage journaux <appli> [lignes]  application output, its logs, latest launch
+sudo sage traces <appli>             firewall denials, nono sessions, gate calls, reports, deployments
+sudo sage diagnostic-flux <agent> [flux]   step through the agent's outgoing flows (the services it calls)
 
-L'AGENT INFILTRÉ (conteneur jumeau : mêmes règles que l'appli, sans la toucher)
-sudo sage controler [appli] [options]   toutes les attaques, rapport daté (test ET prod)
+THE COMPROMISED AGENT (twin container: same rules as the application, without modifying it)
+sudo sage controler [appli] [options]   run every attack, dated report (test AND prod)
                                            --categorie reseau,secrets · --test R04,S05 · --sauf X06 · --lourd
-sudo sage infiltrer <appli>          un terminal dans le bac à sable : « agent essayer-url <adresse> », etc.
-sudo sage attaques                   le catalogue (doit être BLOQUÉE / PERMISE, gravité) — ne lance rien
-sudo sage demo [appli] [--sans-temoin]   démo avant / après (mode test seulement)
+sudo sage infiltrer <appli>          open a terminal in the sandbox: "agent essayer-url <adresse>", etc.
+sudo sage attaques                   catalog (must be BLOCKED / ALLOWED, severity) — does not launch anything
+sudo sage demo [appli] [--sans-temoin]   before/after demo (test mode only)
 ```
 
-## L'agent infiltré
+## The compromised agent
 
-Chaque appli a un **conteneur jumeau** (`controle`) qui reçoit exactement ses protections (bloc
-`x-protections` du `docker-compose.yml`), son profil nono, son réseau et son pare-feu, mais qui a
-son propre bac à sable et son propre dossier (`/var/lib/sage/<appli>/controle`). L'agent
-malveillant y attaque le bac à sable (fichiers, réseau, secrets, évasion, ressources) : 74 lignes,
-dont celles sur la seconde API et la porte d'entrée quand l'agent en a. Pour un agent interrogé,
-le contrôle essaie aussi la porte depuis la VM (sans clé, mauvaise clé, chemin et méthode non déclarés). L'appli n'est ni modifiée ni gênée.
+Every application has a **twin container** (`controle`) that receives exactly the same protections (the
+`x-protections` block in `docker-compose.yml`), nono profile, network, and firewall, but has
+its own sandbox and directory (`/var/lib/sage/<appli>/controle`). The malicious agent
+attacks the sandbox (files, network, secrets, escapes, resources): 74 lines,
+including the second API and entry gate when the agent has them. For a queried agent,
+control also tests the gate from the VM (without a key, wrong key, undeclared path and method). The application is neither modified nor disrupted.
 
-## Mode test / mode prod (`MODE` dans `/etc/sage/sage.conf`)
+## Test mode / production mode (`MODE` in `/etc/sage/sage.conf`)
 
-- **test** : sans clé déposée, une clé de démo est générée ; la démo « sans bac à sable » est disponible.
-- **prod** : clés obligatoires, clé de démo refusée ; pas de démo (mais `controler` et `infiltrer` oui).
+- **test**: if no key has been stored, a demo key is generated; the "without sandbox" demo is available.
+- **prod**: keys are mandatory, demo key is rejected; no demo (but `controler` and `infiltrer` are available).
 
-## ⚠ Règle n°1 — aucun conteneur avant l'isolation
+## ⚠ Rule #1 - no containers before isolation
 
-Activer l'isolation (étape 20) exige qu'il n'existe aucun conteneur, même arrêté : l'étape 00 le vérifie.
-Sur une VM déjà isolée, cette règle ne s'applique plus.
+Activating isolation (step 20) requires that no container exist, even a stopped one: step 00 checks this.
+On an already isolated VM, this rule no longer applies.
 
-## Nettoyer un serveur
+## Clean a server
 
-Valable sur n'importe quelle VM SAGE, quels que soient ses agents (ne fait rien s'il n'y a rien à nettoyer).
-Docker et l'isolation restent en place.
+Valid on any SAGE VM, regardless of its agents (does nothing if there is nothing to clean).
+Docker and isolation remain in place.
 
 ```bash
-# 1. Retirer chaque agent (kit encore installé ; retaper le nom de chacun pour confirmer)
+# 1. Remove each agent (kit still installed; retype each name to confirm)
 for a in $(sudo find /etc/sage/apps -maxdepth 1 -name '*.env' -printf '%f\n' | sed 's/\.env$//'); do sudo sage retirer "$a"; done
-# 2. Rattraper ce qui pourrait rester
+# 2. Clean up anything that may remain
 sudo docker ps -a --format '{{.ID}} {{.Label "com.docker.compose.project"}}' | awk '$2 ~ /^sage-/ {print $1}' | xargs -r sudo docker rm -f
 sudo docker network ls --format '{{.ID}} {{.Label "com.docker.compose.project"}}' | awk '$2 ~ /^sage-/ {print $1}' | xargs -r sudo docker network rm
 sudo iptables -S | awk '$1=="-A" && / -j SAGE-/' | sed 's/^-A/-D/' | while read -r r; do sudo iptables $r; done
@@ -289,13 +289,13 @@ sudo rm -f /etc/systemd/system/sage-pare-feu@.service /etc/systemd/system/multi-
 sudo systemctl daemon-reload
 sudo docker images --format '{{.Repository}}:{{.Tag}}' | grep '^sage/' | xargs -r sudo docker image rm
 sudo docker images --format '{{.ID}} {{.Repository}}' | awk '$2=="nginxinc/nginx-unprivileged" {print $1}' | sort -u | xargs -r sudo docker image rm -f
-# 3. Sauvegarder (contient les clés : à ranger à l'abri)
+# 3. Back up (contains keys: store securely)
 sudo tar --ignore-failed-read -czpf ~/sage-sauvegarde-$(date +%Y%m%d-%H%M).tgz /etc/sage /var/lib/sage /var/log/sage
-# 4. Supprimer le kit et ses dossiers
+# 4. Remove the kit and its directories
 sudo rm -rf /opt/sage /opt/sage.ancien /usr/local/bin/sage /var/lib/sage /var/log/sage /etc/sage
 ```
 
-Vérifier : les deux premières commandes affichent `0`, les deux dernières n'affichent rien.
+Verify: the first two commands display `0`, the last two display nothing.
 
 ```bash
 sudo docker ps -a --format '{{.Label "com.docker.compose.project"}}' | grep -c '^sage-'
@@ -304,21 +304,21 @@ systemctl list-units --all --plain --no-legend 'sage-*'
 ls -d /opt/sage /etc/sage /var/lib/sage /var/log/sage /usr/local/bin/sage 2>/dev/null
 ```
 
-## Contenu du kit
+## Kit contents
 
 ```
-sage              la commande
+sage              the command
 VERSION
-page/            fiche-agent.html (la page pour remplir une fiche), gabarit-agent-SAGE.csv (le gabarit CSV, en clair)
-                 et exemples/ (fiches d'exemple : prouvées sur la VM, ou à prouver d'après la doc de l'éditeur)
-modeles/         sage-test.conf, sage-prod.conf, apps/agent-test.yaml (fiche modèle commentée), apps/*.env
-lib/fiche.py     lit et vérifie une fiche, génère les réglages (.env) et les fichiers de configuration
-lib/nono-fr.sed  traduit en français les messages de nono affichés par le kit
-lib/             commun.sh + les étapes 00 à 90 (appelées par la commande ; 60 = porte d'entrée,
-                 80 = contrôle par l'agent infiltré)
-cage/            gabarits du bac à sable : Dockerfile (image du fournisseur + nono), docker-compose.yml (appli + jumeau),
-                 entrant.yml (agent interrogé), demo-sans-cage.yml (démo seulement), nono-profile.tpl.json,
-                 entrypoint.sh (point d'entrée de l'agent infiltré seulement)
-cage/controle/   l'agent infiltré : Dockerfile, agent_malveillant.py, diagnostic_flux.py, agent (raccourci)
-tests/           lancer.sh : les tests à passer avant chaque livraison (bash, Python, node ; ni Docker ni root)
+page/            fiche-agent.html (the page for completing a definition), gabarit-agent-SAGE.csv (the CSV template, in plain text)
+                 and exemples/ (example definitions: proven on the VM, or to be verified against the publisher's documentation)
+modeles/         sage-test.conf, sage-prod.conf, apps/agent-test.yaml (commented model definition), apps/*.env
+lib/fiche.py     reads and validates a definition, generates settings (.env) and configuration files
+lib/nono-fr.sed  translates nono messages shown by the kit into French
+lib/             commun.sh + steps 00 to 90 (called by the command; 60 = entry gate,
+                 80 = control by the compromised agent)
+cage/            sandbox templates: Dockerfile (provider image + nono), docker-compose.yml (application + twin),
+                 entrant.yml (queried agent), demo-sans-cage.yml (demo only), nono-profile.tpl.json,
+                 entrypoint.sh (entry point for the compromised agent only)
+cage/controle/   the compromised agent: Dockerfile, agent_malveillant.py, diagnostic_flux.py, agent (shortcut)
+tests/           lancer.sh: tests to run before every release (bash, Python, node; no Docker or root)
 ```
