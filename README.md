@@ -2,7 +2,14 @@
 
 Commande, dossiers et images : `sage`. Documentation complète : le Guide et le Tutoriel (documents Word du projet).
 
-N'importe quel agent ou application d'IA, quelle que soit sa technologie, du moment qu'il est livré en image Docker (avec ou sans shell) : SAGE n'exécute rien dans l'image du fournisseur, l'agent démarre directement sous nono.
+**TL:DR:**
+SAGE est une sandbox destinée aux agents IA. Elle se base sur des briques de sandboxing existantes (NONO.sh, Docker) et permet un niveau d'abstraction supplémentaire afin de faciliter leur mise en oeuvre.
+Le fournisseur de l'agent rempli un page HTML et fourni une image Docker de l'agent. La page HTML est utilisée pour configurer automatiquement les droits de l'agent. L'agent s'execute dans la sandbox et la sandbox bloque tout ce qui n'est pas autorisé.
+N'importe quel agent ou application d'IA, quelle que soit sa technologie, du moment qu'il est livré en image Docker (avec ou sans shell) est compatible avec SAGE. SAGE n'exécute rien dans l'image du fournisseur, l'agent démarre directement sous nono.
+
+**note**: Ce repo est actuellement en français. Une version anglaise est actuellement en cours d'élaboration dans la branche SAGE_EN.
+
+**note**: Un agent IA de code a été utilisé pour ce développement. Bien que le code ai été revu par des humains et qu'il ai été testé en préproduction par les HCL, il n'a pas encore fait l'objet d'un test d'intrusion ou d'une revue de code focalisée sur le sécurité. N'utilisez pas ce code sur des serveurs exposés sur internet.
 
 ## La règle du kit
 
