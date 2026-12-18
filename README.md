@@ -2,14 +2,14 @@
 
 Commande, dossiers et images : `sage`. Documentation complète : le Guide et le Tutoriel (documents Word du projet).
 
-**TL:DR:**
-SAGE est une sandbox destinée aux agents IA. Elle se base sur des briques de sandboxing existantes (NONO.sh, Docker) et permet un niveau d'abstraction supplémentaire afin de faciliter leur mise en oeuvre.
-Le fournisseur de l'agent rempli un page HTML et fourni une image Docker de l'agent. La page HTML est utilisée pour configurer automatiquement les droits de l'agent. L'agent s'execute dans la sandbox et la sandbox bloque tout ce qui n'est pas autorisé.
+**TL;DR :**
+SAGE est une sandbox destinée aux agents IA. Elle se base sur des briques de sandboxing existantes (NONO.sh, Docker) et ajoute un niveau d'abstraction supplémentaire afin de faciliter leur mise en œuvre.
+Le fournisseur de l'agent remplit une page HTML et fournit une image Docker de l'agent. La page HTML est utilisée pour configurer automatiquement les droits de l'agent. L'agent s'exécute dans la sandbox et la sandbox bloque tout ce qui n'est pas autorisé.
 N'importe quel agent ou application d'IA, quelle que soit sa technologie, du moment qu'il est livré en image Docker (avec ou sans shell) est compatible avec SAGE. SAGE n'exécute rien dans l'image du fournisseur, l'agent démarre directement sous nono.
 
-**note**: Ce repo est actuellement en français. Une version anglaise est actuellement en cours d'élaboration dans la branche SAGE_EN.
+**note**: Ce repo est actuellement en français. Une version anglaise est en cours d'élaboration dans la branche SAGE_EN.
 
-**note**: Un agent IA de code a été utilisé pour ce développement. Bien que le code ai été revu par des humains et qu'il ai été testé en préproduction par les HCL, il n'a pas encore fait l'objet d'un test d'intrusion ou d'une revue de code focalisée sur le sécurité. N'utilisez pas ce code sur des serveurs exposés sur internet.
+**note**: Un agent IA de code a été utilisé pour ce développement. Bien que le code ait été revu par des humains et qu'il ait été testé en préproduction par les HCL, il n'a pas encore fait l'objet d'un test d'intrusion ou d'une revue de code focalisée sur la sécurité. N'utilisez pas ce code sur des serveurs exposés sur internet.
 
 ## La règle du kit
 
@@ -44,7 +44,7 @@ Pour enlever SAGE de la VM (repartir propre) : `sudo sage desinstaller` (sauvega
 
 ## Déployer un agent
 
-1. **La fiche** : remplie dans la page `page/fiche-agent.html` (ouverte dans un navigateur, sans installation), ou par le gabarit `page/gabarit-agent-SAGE.csv` importé dans la page. La page vérifie chaque champ et produit la fiche `<agent>.yaml`.
+1. **La fiche** : remplie dans la page `page/fiche-agent.html` (ouverte dans un navigateur, sans installation), à partir de la commande `docker run` de la documentation de l'agent, d'un exemple ou d'une fiche YAML existante. La page vérifie chaque champ et produit la fiche `<agent>.yaml`.
 2. **L'image** : livrée par le fournisseur en fichier (`docker save`, ou `podman save --format docker-archive` → `.tar`, avec son empreinte SHA-256 transmise à part) ou disponible dans un registre.
 3. **Sur la VM**, une seule commande :
 
@@ -123,12 +123,12 @@ Les variables et secrets ne sont jamais donnés à nono lui-même : `HOME` de l'
 
 C'est la méthode suivie pour opencode, valable pour tout agent :
 
-1. **Recevoir** du fournisseur l'image (`.tar`), son empreinte par un autre canal, et le gabarit CSV rempli
-   (bouton « Gabarit fournisseur » de la page) — ou au moins la commande `docker run` de sa documentation.
-2. **Pré-remplir** la fiche dans la page : importer le CSV, ou « Depuis une commande docker run » (la page traduit
+1. **Recevoir** du fournisseur l'image (`.tar`), son empreinte par un autre canal, et la commande `docker run`
+   de sa documentation (ou une fiche YAML).
+2. **Pré-remplir** la fiche dans la page : « Partir de sa commande docker run » (la page traduit
    `-p`, `-e`, `-v`, `--entrypoint`… et liste ce qu'il reste à faire), ou partir de l'exemple le plus proche.
 3. **Compléter** ce que la page signale : version figée, routes de l'API, état rangé dans `/app/data`, modèle fixé sur
-   le LLM de SAGE, mises à jour et télémétrie coupées. Les questions au fournisseur (en clair) disent où regarder.
+   le LLM de SAGE, mises à jour et télémétrie coupées. La documentation de l'agent dit où regarder.
 4. **Déployer en test** : `sudo sage ajouter` (commandes données par la page). Attendu : « LE BAC À SABLE TIENT ».
 5. **S'en servir** comme les utilisateurs le feront, puis `sudo sage journaux <agent>` : la fin dit ce que le bac à sable a
    refusé et quoi faire.
@@ -232,7 +232,6 @@ sudo sage deployer [appli…]          construire, pare-feu, lancer (30, 40, 50 
 sudo sage lancer <appli>             lancer une fois un agent « à la demande » et voir ce qu'il affiche
 sudo sage demarrer|arreter <appli>   démarrer / arrêter une appli (rien n'est supprimé)
 sudo sage retirer <appli>            retirer une appli (garde fiche, clés, données, journaux)
-sudo sage nouvelle-appli <nom>       sans fiche : créer des réglages vides à remplir à la main
 sudo sage acces <appli> [--nouvelle-cle]
                                     agent interrogé : adresse par la porte d'entrée, actions, clé d'accès
 sudo sage certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par votre autorité de certification)
@@ -309,8 +308,8 @@ ls -d /opt/sage /etc/sage /var/lib/sage /var/log/sage /usr/local/bin/sage 2>/dev
 ```
 sage              la commande
 VERSION
-page/            fiche-agent.html (la page pour remplir une fiche), gabarit-agent-SAGE.csv (le gabarit CSV, en clair)
-                 et exemples/ (fiches d'exemple : prouvées sur la VM, ou à prouver d'après la doc de l'éditeur)
+page/            fiche-agent.html (la page pour remplir une fiche)
+                 et exemples/ (fiches d'exemple, toutes prouvées sur la VM)
 modeles/         sage-test.conf, sage-prod.conf, apps/agent-test.yaml (fiche modèle commentée), apps/*.env
 lib/fiche.py     lit et vérifie une fiche, génère les réglages (.env) et les fichiers de configuration
 lib/nono-fr.sed  traduit en français les messages de nono affichés par le kit
@@ -322,3 +321,8 @@ cage/            gabarits du bac à sable : Dockerfile (image du fournisseur + n
 cage/controle/   l'agent infiltré : Dockerfile, agent_malveillant.py, diagnostic_flux.py, agent (raccourci)
 tests/           lancer.sh : les tests à passer avant chaque livraison (bash, Python, node ; ni Docker ni root)
 ```
+
+## Licence
+
+SAGE est distribué sous la licence publique de l'Union européenne **EUPL-1.2** : texte complet dans le fichier `LICENCE` à la racine du dépôt.
+Toutes les versions linguistiques de l'EUPL approuvées par la Commission européenne ont la même valeur.
