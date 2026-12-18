@@ -26,8 +26,3 @@ flux:
     authentification: cle-api
     actions:
       - GET /    # lister le dossier de l'agent
-
-# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: le LLM de SAGE seulement
-# q.ecoute: python3 -m http.server 8080 --bind 0.0.0.0
-# q.routes: GET / (liste du dossier de l'agent)

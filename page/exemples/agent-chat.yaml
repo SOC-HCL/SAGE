@@ -38,13 +38,3 @@ comportements:   # déclarés par le fournisseur
   telemetrie: non
   conteneurs: non
   root: non
-
-# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.destinations: l'API Mistral seulement (api.mistral.ai), par le relais de SAGE
-# q.modele: mistral-small-latest, fixé dans le script (variable MODELE)
-# q.llm: MISTRAL_BASE_URL (relais de nono) + /v1/chat/completions, jeton de remplacement dans MISTRAL_API_KEY
-# q.ecoute: 0.0.0.0, port 8080 (fixe)
-# q.routes: GET /api/sante ; POST /api/message, corps {"message": "…"}, réponse {"reponse": "…", "modele": "…"}
-# q.motdepasse: aucun : seule la clé d'accès SAGE, vérifiée par la porte
-# q.etat: aucun : n'écrit rien
-# q.coupures: rien à couper : script sans dépendance, dans l’image (python:3.12-slim + /app/agent.py, voir agent-chat/Dockerfile)

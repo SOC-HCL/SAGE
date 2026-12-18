@@ -121,18 +121,6 @@ t("ancienne fiche inchangée", () => {
   assert.doesNotMatch(r.yaml, /variables|secrets|fichiers:|travail|comportements/);
   assert.deepEqual(r.bloquants, []);
 });
-t("CSV", () => {
-  const csv = P.GABARIT_CSV + 'variable;HOME;/app/data\nsecret;OPENCODE_PASSWORD;generee;basic;opencode\nagent;travail;/app/data/travail\nfichier;/etc/opencode/opencode.json;"{\n  ""update"": ""disable""\n}"\ncomportement;shell;oui\n';
-  const r = P.importerCSV(csv);
-  assert.deepEqual(r.remarques, []);
-  assert.equal(r.variables[0].valeur, "/app/data");
-  assert.equal(r.secrets[0].origine, "generee");
-  assert.equal(r.fichiers[0].contenu, '{\n  "update": "disable"\n}');
-  assert.equal(r.secrets[0].porte, "basic");
-  assert.equal(r.secrets[0].utilisateur, "opencode");
-  assert.equal(r.agent.travail, "/app/data/travail");
-  assert.equal(r.comportements.shell, "oui");
-});
 t("capacité de la VM", () => {
   const a = Object.assign({}, etat.agent);
   const vm = { ram: "3900", cpu: "2" };
@@ -178,9 +166,5 @@ t("base de données : refusée, la consigne mène à l'API", () => {
   assert.deepEqual(relu.flux.map(f => f.nom), ["mistral"]);                                // la base est écartée…
   assert.ok(relu.remarques.some(x => /compta/.test(x) && /API/.test(x)), relu.remarques.join(" | "));   // …avec la consigne
   assert.ok(!relu.remarques.some(x => /non comprise/.test(x)), relu.remarques.join(" | "));
-  const csv = P.importerCSV("partie;type\nflux;api-cle;https://api.mistral.ai;443;cle-api;mistral;MISTRAL_API_KEY\nflux;base;;5432;postgresql;compta;compta\nobjet;compta;public.a\n");
-  assert.deepEqual(csv.flux.map(f => f.nom), ["mistral"]);
-  assert.ok(csv.remarques.some(x => /compta/.test(x) && /API/.test(x)));
-  assert.doesNotMatch(P.GABARIT_CSV, /flux;base|objet;</);
 });
 console.log(ok + " groupes de tests OK");

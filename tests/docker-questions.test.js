@@ -1,4 +1,4 @@
-// Tests : docker run → fiche, questions au fournisseur, exemples, gabarit en clair
+// Tests : docker run → fiche, exemples
 const assert = require("assert");
 const P = require("./charger-page.js");
 const vm = { ram: "3900", cpu: "2" };
@@ -62,15 +62,10 @@ assert.strictEqual(d.flux.find(f => f.type === "entrant").port, "80");
 assert.strictEqual(d.agent.travail, "/app/data/travail");
 assert.ok(d.remarques.some(r => /0\.0\.0\.0/.test(r)), "écoute sur 127.0.0.1 signalée"); ok();
 
-// 5. Les questions : YAML aller-retour et CSV aller-retour
+// 5. YAML aller-retour (opencode)
 const op = P.ouvrirFiche(P.PROFILS.opencode);
-assert.ok(op.reponses.modele && /modèle gratuit/.test(op.reponses.modele));
 ev = P.evaluer(Object.assign({ vm }, op));
-assert.strictEqual(ev.yaml, P.PROFILS.opencode, "fiche opencode identique après aller-retour");
-const csv = P.exporterCSV(Object.assign({ vm }, op));
-const ri = P.importerCSV(csv);
-assert.deepStrictEqual(ri.reponses, op.reponses, "réponses identiques après CSV");
-assert.deepStrictEqual(ri.remarques, []); ok();
+assert.strictEqual(ev.yaml, P.PROFILS.opencode, "fiche opencode identique après aller-retour"); ok();
 
 // 6. Tous les exemples du menu : aucun bloquant, aller-retour identique
 for (const e of P.EXEMPLES) {
@@ -83,22 +78,4 @@ for (const e of P.EXEMPLES) {
 }
 ok();
 
-// 7. Le gabarit en clair : importé vide il ne signale rien d'étrange ; rempli avec un docker run, il pré-remplit
-let g = P.importerCSV(P.GABARIT_CSV);
-assert.deepStrictEqual(g.remarques, []);
-assert.strictEqual(g.flux.length, 0, "gabarit vierge : aucun service imposé");
-const rempli = P.GABARIT_CSV.replace("agent;docker_run;;", 'agent;docker_run;"docker run -d -p 8642:8642 -e API_SERVER_KEY=x nousresearch/hermes-agent:1.2.3 gateway";')
-                             .replace("question;routes;;", "question;routes;POST /v1/chat/completions;");
-g = P.importerCSV(rempli);
-assert.strictEqual(g.agent.image, "nousresearch/hermes-agent:1.2.3");
-assert.strictEqual(g.flux.length, 1); assert.ok(g.flux.some(f => f.type === "entrant" && f.port === "8642"));
-assert.deepStrictEqual(g.secrets.map(x => x.variable), ["API_SERVER_KEY"]);
-assert.strictEqual(g.reponses.routes, "POST /v1/chat/completions");
-assert.ok(g.remarques.every(r => r.startsWith("docker run : ")), g.remarques.join(" | ")); ok();
-
-// 8. Le fichier gabarit livré dans le kit est exactement celui de la page
-{ const fs = require("fs"), path = require("path");
-  const fichier = fs.readFileSync(path.join(__dirname, "..", "page", "gabarit-agent-SAGE.csv"), "utf8").replace(/^\uFEFF/, "");
-  assert.strictEqual(fichier, P.GABARIT_CSV, "page/gabarit-agent-SAGE.csv à régénérer depuis la page"); ok(); }
-
-console.log(`${n} groupes de tests OK (docker run, questions, exemples, gabarit)`);
+console.log(`${n} groupes de tests OK (docker run, exemples)`);
