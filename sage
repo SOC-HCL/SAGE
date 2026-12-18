@@ -45,7 +45,6 @@ GÉRER LES AGENTS
   sage certificat <cert> <cle>    installer le certificat de la porte d'entrée (fourni par votre autorité de certification)
   sage desinstaller               enlever SAGE de la VM (sauvegarde dans /root d'abord)
   sage generer <agent>            refabriquer le fichier de réglages depuis la fiche (ajouter le fait déjà)
-  sage nouvelle-appli <nom>       sans fiche : créer un fichier de réglages vide à remplir à la main
 
 OBSERVER
   sage etat [agent]               tableau de bord de la VM et des agents ; avec un nom : le détail d'un agent
@@ -153,14 +152,6 @@ sudo sage generer <appli>
   Ensuite : sudo sage deployer <appli>
 EOF
 ;;
-    nouvelle-appli) cat <<'EOF'
-sudo sage nouvelle-appli <nom>
-  Crée /etc/sage/apps/<nom>.env à partir d'un modèle commenté, choisit un réseau libre,
-  et ajoute l'appli à APPLIS. Nom : minuscules, chiffres, tirets (ex. assistant-cr).
-  Ensuite : remplir les lignes [À REMPLIR] (image de l'éditeur, commande), puis
-  « sudo sage cle <nom> » et « sudo sage deployer <nom> ».
-EOF
-    ;;
     certificat) cat <<'EOF'
 sudo sage certificat <fichier du certificat> <fichier de la clé privée>
   Installe le certificat de la porte d'entrée (celui qui prouve aux appelants qu'ils parlent bien à ce serveur).
@@ -470,41 +461,6 @@ tout() {
 }
 
 # ====================================================================== GÉRER LES APPLIS
-nouvelle_appli() {
-  charger_config
-  local nom="${1:-}"
-  [[ "$nom" =~ ^[a-z0-9][a-z0-9-]*$ ]] || erreur "nom invalide : '$nom'" "minuscules, chiffres et tirets seulement, ex. assistant-cr"
-  [ "$nom" != "modele" ] || erreur "« modele » est un nom réservé par le kit" "choisir un autre nom d'agent"
-  local f="$APPS_DIR/$nom.env"
-  [ ! -e "$f" ] || erreur "l'agent $nom existe déjà : $f" "pour le mettre à jour : sudo sage ajouter ~/$nom.yaml"
-
-  # Même début de nom qu'une appli existante → même chaîne de pare-feu : refus
-  local autre reseau pris=()
-  APP_NOM="$nom"
-  while read -r autre reseau; do
-    [ "${autre:0:15}" != "${nom:0:15}" ] || erreur "$nom et $autre ont les mêmes 15 premiers caractères : le pare-feu ne saurait pas les distinguer" "choisir un nom qui diffère avant le 16e caractère"
-    pris+=("$reseau")
-  done < <(autres_applis)
-
-  # Premier réseau libre : 172.30.10.0/24, 172.30.11.0/24, …
-  local n libre=""
-  for n in $(seq 10 250); do
-    [[ " ${pris[*]} " == *" 172.30.$n.0/24 "* ]] || { libre="172.30.$n.0/24"; break; }
-  done
-  [ -n "$libre" ] || erreur "plus aucun réseau libre en 172.30.10-250.0/24 (241 agents au plus par VM)" "retirer les agents qui ne servent plus : sudo sage retirer <agent>"
-
-  install -d -m 755 "$APPS_DIR"
-  sed -e "s#__NOM__#$nom#g" -e "s#__RESEAU__#$libre#g" "$RACINE/modeles/apps/modele.env" > "$f"
-  chmod 644 "$f"
-  ok "description créée : $f (réseau $libre)"
-  if [[ " $APPLIS " != *" $nom "* ]]; then
-    changer_applis "$(echo "$APPLIS $nom" | xargs)"
-    ok "ajoutée à APPLIS dans $CONFIG"
-  fi
-  info "à faire : remplir APP_IMAGE_BASE, APP_COMMANDE et le LLM (LLM_HOST, LLM_UPSTREAM) — les [À REMPLIR] : sudo nano $f"
-  info "puis : sudo sage cle $nom   et   sudo sage deployer $nom"
-}
-
 # normaliser_env <fichier> : les réglages seuls (sans commentaires ni lignes vides), triés — pour comparer
 normaliser_env() {
   sed -E -e '/^[[:space:]]*(#|$)/d' -e 's/^([A-Z_]+="[^"]*")[[:space:]]*#.*$/\1/' "$1" | sort
@@ -531,11 +487,11 @@ generer() {
   [ "$dans_fiche" = "$nom" ] || erreur "$fiche : le champ agent vaut « $dans_fiche », alors que la commande vise « $nom »" "relancer avec le bon nom : sudo sage generer $dans_fiche, ou corriger le champ agent dans la page"
 
   # Réseau : celui de l'appli s'il existe déjà, sinon le premier libre
-  local reseau="" autre r pris=()
+  local reseau="" r pris=()
   [ -f "$f" ] && reseau="$(sed -n 's/^CAGE_SUBNET="\([^"]*\)".*/\1/p' "$f" | head -n1)"
   if [ -z "$reseau" ]; then
     APP_NOM="$nom"
-    while read -r autre r; do pris+=("$r"); done < <(autres_applis)
+    while read -r _ r; do pris+=("$r"); done < <(autres_applis)
     local n
     for n in $(seq 10 250); do
       [[ " ${pris[*]} " == *" 172.30.$n.0/24 "* ]] || { reseau="172.30.$n.0/24"; break; }
@@ -2118,7 +2074,6 @@ case "$ACTION" in
   verifier)        exiger_root; verifier "$@" ;;
   installer)       exiger_root; confirmer_tous installer "Si la configuration de Docker a changé, Docker redémarre : tous les agents qui tournent sont coupés puis relancés."
                    avec_journal installer installer "$@" ;;
-  nouvelle-appli)  exiger_root; avec_journal nouvelle-appli nouvelle_appli "$@" ;;
   generer)         exiger_root; avec_journal generer generer "$@" ;;
   ajouter)         exiger_root; avec_journal ajouter ajouter "$@" ;;
   versions)        exiger_root; versions "$@" ;;

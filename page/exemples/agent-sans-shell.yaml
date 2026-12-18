@@ -24,6 +24,3 @@ flux:
     variable: SCALEWAY_API_KEY
     actions:
       - POST /v1/chat/completions    # générer une réponse (chat)
-
-# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :
-# q.etat: image sans shell (distroless) : Python lit sa configuration dans /etc/python3.11, déclaré en lecture

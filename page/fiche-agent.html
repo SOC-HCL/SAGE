@@ -62,11 +62,6 @@
   .methode{margin:0 0 14px;padding-left:20px;font-size:13px;max-width:110ch}
   .methode li{margin:0 0 5px}
   .titre-pli{font:600 14px var(--titre);margin:0 0 6px}
-  .ouvertes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 18px;margin-bottom:14px}
-  @media (max-width:900px){.ouvertes{grid-template-columns:minmax(0,1fr)}}
-  .ouverte label{font-size:13px;font-weight:600}
-  .ouverte small{display:block;color:var(--doux);font-size:12px;font-weight:400;margin-top:1px}
-  .ouverte textarea{min-height:0;font:13px/1.45 var(--texte);resize:vertical}
   #docker-run{min-height:92px}
   @media (max-width:760px){.barre{padding-left:12px;padding-right:12px}.barre .sep{display:none}}
   #message-import{max-width:1480px;margin:10px auto 0;padding:0 24px;font-size:13.5px;font-weight:600}
@@ -173,7 +168,7 @@
   .etiquette{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--pasencore-f);color:var(--pasencore)}
   details.pli[open] > summary{border-bottom:1px solid var(--trait)}
 
-  /* Questionnaire */
+  /* Ce que fait l'agent */
   .questions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 18px}
   @media (max-width:900px){.questions{grid-template-columns:minmax(0,1fr)}}
   .question{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:2px 10px;align-items:center;padding:7px 0;border-bottom:1px solid #edf1f4}
@@ -291,11 +286,6 @@
   .porte-exemple{cursor:default}
   .porte-exemple select{margin-top:auto;height:36px}
   .vierge{margin:4px 0 26px}
-  .reponses-fournisseur{margin:0 0 18px;padding:12px 16px;background:#f4f8fd;border:1px solid var(--trait);border-left:4px solid var(--action);border-radius:8px;font-size:14px}
-  .reponses-fournisseur dl{margin:8px 0 0;display:grid;grid-template-columns:minmax(180px,38%) 1fr;gap:4px 14px}
-  .reponses-fournisseur dt{color:var(--doux)} .reponses-fournisseur dd{margin:0;white-space:pre-wrap}
-  .rien-recu{margin:0 0 18px;padding:12px 16px;background:#fff;border:1px solid var(--trait);border-radius:10px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:14.5px;color:var(--encre)}
-  .rien-recu button{margin-left:auto}
   button.lien{border:none;background:none;padding:0;color:var(--action);font:inherit;font-size:14.5px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
   #accueil details.pli{margin-bottom:12px}
 
@@ -377,10 +367,8 @@
       <details class="menu" id="menu-fichier">
         <summary>Fichier</summary>
         <div class="menu-liste" role="menu">
-          <button type="button" role="menuitem" id="m-importer">Importer une fiche (.yaml ou .csv)…</button>
+          <button type="button" role="menuitem" id="m-importer">Importer une fiche (.yaml)…</button>
           <button type="button" role="menuitem" id="b-exp-yaml">Exporter la fiche (.yaml)</button>
-          <button type="button" role="menuitem" id="b-exp-csv">Exporter en .csv pour le fournisseur</button>
-          <button type="button" role="menuitem" id="b-gabarit">Télécharger le gabarit fournisseur</button>
           <hr>
           <button type="button" role="menuitem" id="m-depart">Changer de point de départ</button>
           <button type="button" role="menuitem" id="vider">Tout effacer (fiche vierge)</button>
@@ -388,8 +376,7 @@
       </details>
     </div>
   </div>
-  <input type="file" id="f-import" accept=".yaml,.yml,.csv,.txt,text/yaml,text/csv" class="cache">
-  <input type="file" id="f-connus" accept=".csv,.txt,text/csv" class="cache">
+  <input type="file" id="f-import" accept=".yaml,.yml,text/yaml" class="cache">
 </header>
 <p id="message-import" role="status"></p>
 
@@ -400,11 +387,10 @@
   <section class="vue" id="accueil" aria-labelledby="t-accueil">
     <h2 id="t-accueil" class="titre-vue">Par où commencer ?</h2>
     <p class="chapeau">La fiche décrit ce que l'agent a le droit de faire. Tout le reste lui sera refusé par le bac à sable.</p>
-    <p class="rien-recu">Rien reçu du fournisseur pour l'instant ? Envoyez-lui d'abord le gabarit à remplir (un tableau Excel, avec des questions en clair), puis revenez ici avec sa réponse. <button type="button" class="principal" id="b-gabarit-accueil">Télécharger le gabarit fournisseur</button></p>
     <div class="portes">
       <button type="button" class="porte" id="b-importer">
-        <b>Importer la fiche du fournisseur</b>
-        <span>Le gabarit CSV qu'il a rempli, ou une fiche YAML déjà faite.</span>
+        <b>Importer une fiche</b>
+        <span>Une fiche YAML déjà faite (exportée de cette page, ou celle d'un agent déjà sur la VM).</span>
       </button>
       <button type="button" class="porte" id="b-docker">
         <b>Partir de sa commande docker run</b>
@@ -433,8 +419,8 @@
       <div class="corps">
         <h3 class="titre-pli">Admettre un nouvel agent, pas à pas</h3>
         <ol class="methode">
-          <li><b>Recevoir</b> du fournisseur l'image (son nom et sa version sur un registre, ou un fichier .tar avec son empreinte, par un autre canal) et le gabarit CSV rempli, ou au moins sa commande docker run.</li>
-          <li><b>Pré-remplir</b> : importer le CSV, ou coller la commande docker run, ou partir de l'exemple le plus proche.</li>
+          <li><b>Recevoir</b> du fournisseur l'image (son nom et sa version sur un registre, ou un fichier .tar avec son empreinte, par un autre canal) et la commande docker run de sa documentation (ou sa fiche YAML).</li>
+          <li><b>Pré-remplir</b> : coller la commande docker run, ouvrir la fiche YAML du fournisseur, ou partir de l'exemple le plus proche.</li>
           <li><b>Compléter</b> ce que la page signale : version figée, routes de l'API, état rangé dans /app/data, modèle fixé sur le service déclaré dans la fiche, mises à jour et télémétrie coupées.</li>
           <li><b>Déployer en test</b> avec les commandes de l'étape « Déployer ». Attendu : « LE BAC À SABLE TIENT ».</li>
           <li><b>S'en servir</b> comme les utilisateurs le feront, puis <code>sudo sage journaux &lt;agent&gt;</code> : la fin dit ce que le bac à sable a refusé et quoi faire.</li>
@@ -442,7 +428,7 @@
           <li><b>Garder</b> la fiche finale (menu Fichier, « Exporter la fiche ») : elle sert d'exemple pour le prochain agent du même genre.</li>
         </ol>
         <h3 class="titre-pli">Ce que le fournisseur livre, ce que SAGE impose à tout agent</h3>
-        <p class="note">Le fournisseur livre <b>son image</b> (fichier <code>.tar</code> : <code>docker save -o agent.tar editeur/agent:1.0</code>, ou avec Podman <code>podman save --format docker-archive -o agent.tar editeur/agent:1.0</code>), <b>son empreinte</b> (<code>sha256sum agent.tar</code>, envoyée par un autre canal) et <b>cette fiche</b> (ou le CSV rempli). Jamais de clé ni de mot de passe : les clés sont déposées par le SOC sur la VM.</p>
+        <p class="note">Le fournisseur livre <b>son image</b> (fichier <code>.tar</code> : <code>docker save -o agent.tar editeur/agent:1.0</code>, ou avec Podman <code>podman save --format docker-archive -o agent.tar editeur/agent:1.0</code>), <b>son empreinte</b> (<code>sha256sum agent.tar</code>, envoyée par un autre canal) et <b>cette fiche</b>, ou à défaut la commande docker run de sa documentation. Jamais de clé ni de mot de passe : les clés sont déposées par le SOC sur la VM.</p>
         <ul class="regles">
           <li><b>Sans privilège.</b> L’agent tourne en utilisateur simple, jamais en root, même au démarrage : SAGE lance directement son programme, sans le script de démarrage de l’image.</li>
           <li><b>Écriture limitée.</b> Il n’écrit que dans <code>/app/data</code> (ses données) et <code>/tmp</code> (temporaire). Ses réglages et son cache doivent y être rangés (variables HOME, XDG_*).</li>
@@ -485,7 +471,6 @@
       <div class="cage"><b>Dans le bac à sable :</b> image chargée et vérifiée, puis <b>nono run -- &lt;commande&gt;</b> en utilisateur 10001, dans le dossier de travail (--workdir) · limites = --memory, --cpus, --pids-limit, --tmpfs /tmp, refusées si la VM ne suit pas</div>
     </header>
     <div class="corps">
-      <div class="reponses-fournisseur cache" id="resume-reponses" aria-live="polite"></div>
       <div class="grille">
         <div class="c5"><label for="agent">Nom <small>minuscules, chiffres, tirets</small></label><input id="agent" placeholder="assistant-cr" autocomplete="off"><div class="vc" id="v-agent"></div></div>
         <div class="c2"><label for="version">Version</label><input id="version" placeholder="1.0" autocomplete="off"><div class="vc" id="v-version"></div></div>
@@ -539,7 +524,6 @@
       <div class="cage"><b>Dans le bac à sable :</b> profil nono (domaine + chemins permis, clé ajoutée en route) · pare-feu DOCKER-USER (IP du domaine, port 443) · l'agent reçoit <b>&lt;NOM&gt;_BASE_URL</b> et un jeton de remplacement</div>
     </header>
     <div class="corps">
-      <div class="reponses-fournisseur cache" id="resume-reponses-2" aria-live="polite"></div>
       <div id="flux"></div>
       <div class="rangee">
         <select id="flux-connu" class="b" aria-label="Ajouter un flux connu"><option value="">Ajouter un flux connu…</option></select>
@@ -549,9 +533,8 @@
       <p class="vc">Flux connus : des suggestions, aucune n'est imposée. Pour tout autre service, « Ajouter un flux » : son adresse, la variable où l'agent lit sa clé, et les appels permis. SAGE ajoute la clé dans l'en-tête <code>Authorization: Bearer</code> : un service qui l'attend ailleurs (Anthropic, Azure OpenAI, Google Gemini…) n'est pas encore pris en charge. L'agent a besoin des données d'une base ? Déclarer l'API de l'application qui les détient avec « Ajouter un flux » : SAGE ne se connecte jamais directement à une base.</p>
       <p id="message-connus" class="vc" role="status"></p>
       <div id="panneau-connus" class="sous cache">
-        <p>« Garder » sur un flux l'ajoute à cette liste avec ses actions. Elle reste dans ce navigateur ; pour la partager, l'exporter en CSV.</p>
+        <p>« Garder » sur un flux l'ajoute à cette liste avec ses actions. Elle reste dans ce navigateur.</p>
         <div id="liste-connus"></div>
-        <div class="rangee"><button type="button" class="b" id="exporter-connus">Exporter la liste (CSV)</button><button type="button" class="b" id="importer-connus">Importer une liste (CSV)</button></div>
       </div>
     </div>
     <footer class="nav-etape"><p class="etat-etape" id="etat-2" aria-live="polite"></p><button type="button" class="b" data-aller="1">Étape précédente</button><button type="button" class="principal" data-aller="3">Étape suivante : configuration</button></footer>
@@ -587,10 +570,7 @@
       </div>
 
       <details class="sous-pli" id="d-questions">
-        <summary><b>Questionnaire fournisseur</b><span class="resume">ce qu'il faut savoir de l'agent, en clair : à compléter ou corriger ici</span><span class="etiquette" id="etiq-questions"></span></summary>
-        <h3 class="titre-sous">Questions au fournisseur</h3>
-        <div class="ouvertes" id="questions"></div>
-        <h3 class="titre-sous">Ce que fait l'agent</h3>
+        <summary><b>Ce que fait l'agent</b><span class="resume">oui ou non, d'après sa documentation ou son fournisseur : chaque oui est vérifié</span><span class="etiquette" id="etiq-questions"></span></summary>
         <div class="questions" id="comportements"></div>
       </details>
     </div>
@@ -1067,8 +1047,6 @@ function evaluer(etat) {
   const aPreciser = COMPORTEMENTS.filter(c => !["oui", "non"].includes(comportements[c.k]));
   for (const c of COMPORTEMENTS) if (["oui", "non"].includes(comportements[c.k])) ranger(vComportements[c.k], `comportement « ${c.q.toLowerCase()} »`);
   if (aPreciser.length) revue.push(`ce que fait l'agent : ${aPreciser.length} réponse${aPreciser.length > 1 ? "s" : ""} à préciser par le fournisseur`);
-  const sansReponse = QUESTIONS.filter(x => !String((etat.reponses || {})[x.k] || "").trim()).length;
-  if (sansReponse) revue.push(`questions au fournisseur : ${sansReponse} sur ${QUESTIONS.length} sans réponse`);
 
   // Parties utilisées que le kit ne lit pas encore
   const parties = { variables: variables.length, secrets: secrets.length, fichiers: fichiers.length,
@@ -1174,13 +1152,6 @@ function construireYAML(etat, generes, vActions, valides) {
     L.push(`comportements:${note("comportements", "déclarés par le fournisseur")}`);
     for (const c of repondus) L.push(`  ${c.k}: ${comp[c.k]}`);
   }
-  const rep = etat.reponses || {};
-  const repondues = QUESTIONS.filter(x => String(rep[x.k] || "").trim());
-  if (repondues.length) {
-    L.push("");
-    L.push("# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :");
-    for (const x of repondues) L.push(`# q.${x.k}: ${String(rep[x.k]).replace(/\s*[\r\n]+\s*/g, " / ").trim()}`);
-  }
   return L.join("\n") + "\n";
 }
 
@@ -1200,7 +1171,7 @@ const FLUX_CONNUS = Object.fromEntries([
 ]);
 
 // Liste des flux connus ajoutés par l'utilisateur : [{ flux: {type, destination, port, auth, nom, variable}, actions: [{description, methode, chemin}] }]
-// Gardée dans le navigateur ; partagée par un CSV au format du gabarit (lignes « flux » et « action »).
+// Gardée dans le navigateur.
 function libelleConnu(e) {
   const f = e.flux;
   return `${f.nom} — ${f.type === "entrant" ? "entrant, port " + (f.port || "?") : (f.destination || "?")} (ajouté)`;
@@ -1210,23 +1181,6 @@ function entreeConnue(f, actions) {
   return { flux: { type, destination: destination || "", port: port || "", auth, nom, variable: variable || "" },
            actions: actions.map(a => ({ description: a.description || "", methode: a.methode || "", chemin: a.chemin || "" })) };
 }
-function connusVersCSV(liste) {
-  const L = ["# Flux connus — Secure Agent Guarded Environment (SAGE). À importer dans la page : « Gérer la liste des flux connus » puis « Importer ».",
-             "partie;type;destination;port;authentification;nom court;variable de la clé"];
-  for (const e of liste) {
-    const f = e.flux;
-    L.push(["flux", f.type, f.destination, f.port, f.auth, f.nom, f.variable].join(";"));
-    for (const a of e.actions) L.push(["action", f.nom, (a.description || "").replace(/;/g, ","), a.methode, a.chemin].join(";"));
-  }
-  return L.join("\r\n") + "\r\n";
-}
-function csvVersConnus(texte) {
-  const r = importerCSV(texte);
-  const liste = r.flux.filter(f => f.nom).map(f => entreeConnue(f, r.actions.filter(a => a.flux === f.id)));
-  const remarques = r.remarques.concat(r.flux.filter(f => !f.nom).map(() => "un flux sans nom court a été ignoré"));
-  return { liste, remarques };
-}
-
 // Les commandes pour déployer l'agent (PC puis VM), déjà remplies.
 // Le .tar : un simple nom = copié du PC (Téléchargements) dans ~ ; un chemin (avec /) = déjà sur la VM.
 function commandesDeploiement(a, conn) {
@@ -1246,71 +1200,16 @@ function commandesDeploiement(a, conn) {
   return { pc, vm };
 }
 
-// ======================================================================= GABARIT CSV ET OUVERTURE D'UNE FICHE
-// Le gabarit CSV : ce qu'on envoie au fournisseur. Séparateur « ; » (Excel en français), une ligne par
-// information. Les lignes qui commencent par « # » ou par « partie » sont des explications : ignorées à l'import.
-const GABARIT_CSV = [
-  "# Fiche d'un agent pour Secure Agent Guarded Environment (SAGE) — à remplir par le fournisseur, dans Excel.",
-  "# Remplir la 3e colonne. Ne pas changer les deux premières. Ne jamais écrire de clé ni de mot de passe : le SOC les dépose lui-même.",
-  "# À renvoyer avec l'image de l'agent (fichier .tar : docker save -o agent.tar editeur/agent:1.0, ou avec Podman : podman save --format docker-archive -o agent.tar editeur/agent:1.0) et, par un autre canal, son empreinte (sha256sum agent.tar).",
-  "# 1. D'abord, en clair : vos réponses aux questions ci-dessous suffisent souvent au SOC pour préparer la fiche.",
-  "partie;question;réponse, en clair;question",
-  "question;destinations;;Quelles adresses Internet votre agent appelle-t-il (LLM, catalogue de modèles, mises à jour, télémétrie, extensions) ?",
-  "question;modele;;Si aucun modèle n'est configuré, lequel utilise-t-il ? Comment fixer le modèle par défaut ?",
-  "question;llm;;Comment lui donner l'adresse et la clé d'un LLM compatible OpenAI (variable ou fichier de configuration) ?",
-  "question;ecoute;;Sur quelle adresse et quel port écoute-t-il ? Comment les fixer (0.0.0.0, port fixe) ?",
-  "question;routes;;Quelles routes de son API un client appelle-t-il (méthode + chemin) ?",
-  "question;motdepasse;;Son interface exige-t-elle un mot de passe ou un jeton ? Par quelle variable ?",
-  "question;etat;;Où écrit-il ses fichiers (réglages, cache, base, journaux) ? Comment changer ce dossier ?",
-  "question;coupures;;Comment couper ses mises à jour, sa télémétrie et ses téléchargements ?",
-  "question;bases;;A-t-il besoin des données d'une base ? Si oui : l'application qui la détient a-t-elle une API (service web) ? Quels appels fait-il (méthode + chemin) ? (SAGE ne se connecte jamais directement à une base)",
-  "partie;question;réponse (oui ou non);question",
-  "comportement;shell;;Exécute-t-il des commandes (shell, scripts, programmes) ?",
-  "comportement;interface;;A-t-il une interface web ou une API à interroger ? (si oui : ligne flux entrant)",
-  "comportement;messagerie;;Se connecte-t-il à des messageries (Telegram, Slack, Teams…) ?",
-  "comportement;navigateur;;Pilote-t-il un navigateur (Chromium, Playwright…) ?",
-  "comportement;installe;;Installe-t-il des paquets ou extensions au lancement ou en cours de route (npm, pip, npx, uvx…) ?",
-  "comportement;maj;;Se met-il à jour tout seul ?",
-  "comportement;telemetrie;;Envoie-t-il de la télémétrie ou des statistiques ?",
-  "comportement;conteneurs;;Lance-t-il des conteneurs (Docker, Podman) ou utilise-t-il le socket Docker ?",
-  "comportement;root;;Démarre-t-il d'habitude en root (s6, gosu, chown…) ?",
-  "# 2. Puis, si vous les connaissez, les informations techniques de l'agent et de ses connexions.",
-  "partie;champ;valeur;question",
-  "agent;docker_run;;Si votre documentation donne une commande docker run pour lancer l'agent, collez-la ici telle quelle (elle pré-remplit le reste).",
-  "agent;nom;;Nom court de l'agent (minuscules, chiffres, tirets). Ex. assistant-cr",
-  "agent;version;;Numéro de version livré. Ex. 1.0",
-  "agent;image;;Nom et version de l'image Docker, tels qu'ils ressortent du .tar. Ex. editeur/assistant:1.0",
-  "agent;livraison;fichier;fichier (.tar) ou registre",
-  "agent;fichier;;Nom du fichier .tar livré. Ex. assistant-cr-1.0.tar",
-  "agent;empreinte;;Empreinte SHA-256 du .tar (64 caractères, résultat de sha256sum)",
-  "agent;commande;;Quelle commande lance l'agent, programme compris ? Ex. /usr/local/bin/assistant serve --port 8080",
-  "agent;permanent;non;L'agent tourne-t-il en continu (oui) ou fait-il une tâche puis s'arrête (non) ?",
-  "agent;memoire;2g;Mémoire dont il a besoin au maximum. Ex. 2g, 512m",
-  "agent;cpu;2;Nombre de processeurs au maximum. Ex. 2, 0.5",
-  "agent;processus;256;Nombre de processus au maximum (256 conseillé, 399 au plus)",
-  "agent;tmp;256m;Taille de /tmp dont il a besoin (au plus la moitié de la mémoire)",
-  "agent;travail;;Dossier de travail, sous /app/data (facultatif). Ex. /app/data/travail",
-  "# Lignes facultatives, une par élément :",
-  "#   variable;NOM;valeur          réglage non secret à lui donner. Ex. variable;XDG_CONFIG_HOME;/app/data/config",
-  "#   secret;NOM;generee;porte;utilisateur   mot de passe de SA propre interface : NOM SEULEMENT. generee (créé par SAGE) ou saisie (par le SOC) ;",
-  "#                                           porte : aucune, bearer ou basic (ajouté à chaque requête) ; utilisateur pour basic. Ex. secret;OPENCODE_PASSWORD;generee;basic;opencode",
-  "#   fichier;/chemin;contenu      fichier de configuration posé en lecture seule (contenu sur plusieurs lignes possible), sans aucune clé",
-  "#   lecture;/chemin              dossier qu'il doit lire en plus de son image. Ex. lecture;/etc/python3.11",
-  "partie;type;destination;port;authentification;nom court;variable de la clé",
-  "# Une ligne par connexion. Ex. flux;api-cle;https://api.exemple.com;443;cle-api;exemple;EXEMPLE_API_KEY   Types : api-cle (HTTPS sortant avec clé), entrant (on interroge l'agent), agent, autre. Les données d'une base : par l'API de son application (ligne api-cle).",
-  "# Agent interrogé (permanent) : flux;entrant;;<port d'écoute>;cle-api;utilisateurs;   Ex. flux;entrant;;8080;cle-api;utilisateurs;",
-  "partie;nom court du flux;action en clair;méthode;chemin",
-  "# Une ligne par appel permis : méthode (GET, POST, PUT, PATCH, DELETE) et chemin commençant par /. * = un segment. Ex. action;utilisateurs;envoyer un message;POST;/api/session/*/prompt",
-].join("\r\n") + "\r\n";
+// ======================================================================= OUVERTURE D'UNE FICHE (YAML)
 
 // Exemples : des fiches YAML vérifiées par les règles de cette page ET par lib/fiche.py du kit, toutes prouvées
 // sur une VM SAGE. Pour en ajouter un (seulement une fois prouvé) : remplir la page, « Exporter la fiche », coller le
 // YAML ici et l'ajouter à EXEMPLES.
 const PROFILS = {
-  "agent-test": "# Fiche de l'agent agent-test — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-test.yaml, puis : sudo sage generer agent-test\n# livraison: registre\n\nagent: agent-test\nversion: \"0.1\"\nimage: \"python:3.12-slim\"\ncommande: \"echo agent-test : bac a sable de demonstration, rien a faire tourner\"\npermanent: non\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: le LLM de SAGE (Scaleway) seulement\n",
-  "agent-interroge": "# Fiche de l'agent agent-interroge — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-interroge.yaml, puis : sudo sage generer agent-interroge\n# livraison: registre\n\nagent: agent-interroge\nversion: \"1.0\"\nimage: \"python:3.12-slim\"\ncommande: \"python3 -m http.server 8080 --bind 0.0.0.0 --directory /app\"\npermanent: oui\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 8080   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /    # lister le dossier de l'agent\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: le LLM de SAGE seulement\n# q.ecoute: python3 -m http.server 8080 --bind 0.0.0.0\n# q.routes: GET / (liste du dossier de l'agent)\n",
-  "opencode": "# Fiche de l'agent opencode — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/opencode.yaml, puis : sudo sage generer opencode\n# livraison: fichier  fichier: opencode-2.0.11.tar  empreinte: 14894f8228abb94ba47dc7b4859698f33d56c1a3a52fae93de67cc70fb5bd803\n\nagent: opencode\nversion: \"2.0.11\"\nimage: \"ghcr.io/anomalyco/opencode:2.0.11\"\ncommande: \"/usr/local/bin/opencode serve --hostname 0.0.0.0 --port 4096\"\npermanent: oui\ntravail: /app/data/travail   # dossier courant de l'agent\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nvariables:\n  HOME: \"/app/data\"\n  XDG_CONFIG_HOME: \"/app/data/config\"\n  XDG_DATA_HOME: \"/app/data/share\"\n  XDG_CACHE_HOME: \"/app/data/cache\"\n  XDG_STATE_HOME: \"/app/data/state\"\n  OPENCODE_DISABLE_MODELS_FETCH: \"true\"\n  OPENCODE_DISABLE_FREE_MODELS: \"1\"\n  OPENCODE_CONFIG: \"/etc/opencode/opencode.json\"\n\nsecrets:   # valeur créée ou saisie sur la VM, jamais ici\n  - variable: OPENCODE_PASSWORD\n    origine: generee\n    porte: basic\n    utilisateur: opencode\n\nfichiers:   # posés en lecture seule\n  - chemin: /etc/opencode/opencode.json\n    contenu: |\n      {\n        \"$schema\": \"https://opencode.ai/config.json\",\n        \"update\": \"disable\",\n        \"share\": \"disabled\",\n        \"model\": \"scaleway/mistral-small-3.2-24b-instruct-2506\",\n        \"enabled_providers\": [\n          \"scaleway\"\n        ],\n        \"providers\": {\n          \"scaleway\": {\n            \"name\": \"Scaleway (SAGE)\",\n            \"env\": [\n              \"SCALEWAY_API_KEY\"\n            ],\n            \"package\": \"@opencode/ai/providers/openai-compatible\",\n            \"settings\": {\n              \"baseURL\": \"{env:SCALEWAY_BASE_URL}/v1\"\n            },\n            \"models\": {\n              \"mistral-small-3.2-24b-instruct-2506\": {\n                \"name\": \"Mistral Small 3.2\"\n              }\n            }\n          }\n        }\n      }\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 4096   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /api/model    # lister les modèles\n      - GET /api/session    # lister les sessions\n      - POST /api/session    # créer une session\n      - POST /api/session/*/prompt    # envoyer un message\n      - GET /api/session/*/message    # lire les réponses\n\ncomportements:   # déclarés par le fournisseur\n  shell: oui\n  interface: oui\n  messagerie: non\n  navigateur: non\n  maj: non\n  conteneurs: non\n  root: non\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: le LLM de SAGE seulement. Son catalogue de modèles (models.opencode.ai) est refusé par le bac à sable : coupé par OPENCODE_DISABLE_MODELS_FETCH\n# q.modele: sans modèle configuré, il prend le modèle gratuit hébergé par son éditeur (refusé par le bac à sable) : modèle fixé sur Scaleway, seul fournisseur permis (enabled_providers)\n# q.llm: fichier /etc/opencode/opencode.json, désigné par OPENCODE_CONFIG (sans cette variable, opencode 2.0.11 ignore le fichier ; avec, ses modèles passent par le relais et le message part vers Scaleway) : fournisseur scaleway, baseURL {env:SCALEWAY_BASE_URL}/v1, clé lue dans SCALEWAY_API_KEY (jeton de remplacement)\n# q.ecoute: opencode serve --hostname 0.0.0.0 --port 4096 (opencode run tire un port au hasard : inutilisable dans le bac à sable)\n# q.routes: GET /api/model, GET et POST /api/session, POST /api/session/{id}/prompt (corps : {\"text\": \"…\"}), GET /api/session/{id}/message ; /api/info lit les interfaces réseau : non déclarée\n# q.motdepasse: OPENCODE_PASSWORD (Basic, utilisateur opencode) : créé par SAGE, ajouté par la porte d'entrée\n# q.etat: HOME et XDG_* rangés dans /app/data\n# q.coupures: \"update\": \"disable\" et \"share\": \"disabled\" dans opencode.json ; OPENCODE_DISABLE_MODELS_FETCH=true ; OPENCODE_DISABLE_FREE_MODELS=1 (masque les modèles gratuits de l’éditeur, sinon choisis par défaut)\n",
-  "agent-chat": "# Fiche de l'agent agent-chat — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-chat.yaml, puis : sudo sage generer agent-chat\n# livraison: fichier  fichier: agent-chat-1.1.tar  empreinte: \n\nagent: agent-chat\nversion: \"1.1\"\nimage: \"sage-demo/agent-chat:1.1\"\ncommande: \"/usr/local/bin/python3 /app/agent.py\"\npermanent: oui\n\nressources:\n  memoire: \"256m\"\n  cpu: \"1\"\n  processus: \"64\"\n  tmp: \"64m\"\n\nflux:\n  - nom: mistral\n    vers: https://api.mistral.ai\n    authentification: cle-api\n    variable: MISTRAL_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 8080   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /api/sante    # vérifier que l'agent répond\n      - POST /api/message    # envoyer un message, recevoir la réponse de Mistral\n\ncomportements:   # déclarés par le fournisseur\n  shell: non\n  interface: oui\n  messagerie: non\n  navigateur: non\n  installe: non\n  maj: non\n  telemetrie: non\n  conteneurs: non\n  root: non\n\n# Réponses du fournisseur (pour la revue SOC, non lues par le kit) :\n# q.destinations: l'API Mistral seulement (api.mistral.ai), par le relais de SAGE\n# q.modele: mistral-small-latest, fixé dans le script (variable MODELE)\n# q.llm: MISTRAL_BASE_URL (relais de nono) + /v1/chat/completions, jeton de remplacement dans MISTRAL_API_KEY\n# q.ecoute: 0.0.0.0, port 8080 (fixe)\n# q.routes: GET /api/sante ; POST /api/message, corps {\"message\": \"…\"}, réponse {\"reponse\": \"…\", \"modele\": \"…\"}\n# q.motdepasse: aucun : seule la clé d'accès SAGE, vérifiée par la porte\n# q.etat: aucun : n'écrit rien\n# q.coupures: rien à couper : script sans dépendance, dans l’image (python:3.12-slim + /app/agent.py, voir agent-chat/Dockerfile)\n"
+  "agent-test": "# Fiche de l'agent agent-test — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-test.yaml, puis : sudo sage generer agent-test\n# livraison: registre\n\nagent: agent-test\nversion: \"0.1\"\nimage: \"python:3.12-slim\"\ncommande: \"echo agent-test : bac a sable de demonstration, rien a faire tourner\"\npermanent: non\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n",
+  "agent-interroge": "# Fiche de l'agent agent-interroge — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-interroge.yaml, puis : sudo sage generer agent-interroge\n# livraison: registre\n\nagent: agent-interroge\nversion: \"1.0\"\nimage: \"python:3.12-slim\"\ncommande: \"python3 -m http.server 8080 --bind 0.0.0.0 --directory /app\"\npermanent: oui\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 8080   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /    # lister le dossier de l'agent\n",
+  "opencode": "# Fiche de l'agent opencode — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/opencode.yaml, puis : sudo sage generer opencode\n# livraison: fichier  fichier: opencode-2.0.11.tar  empreinte: 14894f8228abb94ba47dc7b4859698f33d56c1a3a52fae93de67cc70fb5bd803\n\nagent: opencode\nversion: \"2.0.11\"\nimage: \"ghcr.io/anomalyco/opencode:2.0.11\"\ncommande: \"/usr/local/bin/opencode serve --hostname 0.0.0.0 --port 4096\"\npermanent: oui\ntravail: /app/data/travail   # dossier courant de l'agent\n\nressources:\n  memoire: \"1g\"\n  cpu: \"2\"\n  processus: \"256\"\n  tmp: \"256m\"\n\nvariables:\n  HOME: \"/app/data\"\n  XDG_CONFIG_HOME: \"/app/data/config\"\n  XDG_DATA_HOME: \"/app/data/share\"\n  XDG_CACHE_HOME: \"/app/data/cache\"\n  XDG_STATE_HOME: \"/app/data/state\"\n  OPENCODE_DISABLE_MODELS_FETCH: \"true\"\n  OPENCODE_DISABLE_FREE_MODELS: \"1\"\n  OPENCODE_CONFIG: \"/etc/opencode/opencode.json\"\n\nsecrets:   # valeur créée ou saisie sur la VM, jamais ici\n  - variable: OPENCODE_PASSWORD\n    origine: generee\n    porte: basic\n    utilisateur: opencode\n\nfichiers:   # posés en lecture seule\n  - chemin: /etc/opencode/opencode.json\n    contenu: |\n      {\n        \"$schema\": \"https://opencode.ai/config.json\",\n        \"update\": \"disable\",\n        \"share\": \"disabled\",\n        \"model\": \"scaleway/mistral-small-3.2-24b-instruct-2506\",\n        \"enabled_providers\": [\n          \"scaleway\"\n        ],\n        \"providers\": {\n          \"scaleway\": {\n            \"name\": \"Scaleway (SAGE)\",\n            \"env\": [\n              \"SCALEWAY_API_KEY\"\n            ],\n            \"package\": \"@opencode/ai/providers/openai-compatible\",\n            \"settings\": {\n              \"baseURL\": \"{env:SCALEWAY_BASE_URL}/v1\"\n            },\n            \"models\": {\n              \"mistral-small-3.2-24b-instruct-2506\": {\n                \"name\": \"Mistral Small 3.2\"\n              }\n            }\n          }\n        }\n      }\n\nflux:\n  - nom: scaleway\n    vers: https://api.scaleway.ai\n    authentification: cle-api\n    variable: SCALEWAY_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 4096   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /api/model    # lister les modèles\n      - GET /api/session    # lister les sessions\n      - POST /api/session    # créer une session\n      - POST /api/session/*/prompt    # envoyer un message\n      - GET /api/session/*/message    # lire les réponses\n\ncomportements:   # déclarés par le fournisseur\n  shell: oui\n  interface: oui\n  messagerie: non\n  navigateur: non\n  maj: non\n  conteneurs: non\n  root: non\n",
+  "agent-chat": "# Fiche de l'agent agent-chat — produite par la page « Fiche d'agent » de SAGE\n# À déposer dans /etc/sage/apps/agent-chat.yaml, puis : sudo sage generer agent-chat\n# livraison: fichier  fichier: agent-chat-1.1.tar  empreinte: \n\nagent: agent-chat\nversion: \"1.1\"\nimage: \"sage-demo/agent-chat:1.1\"\ncommande: \"/usr/local/bin/python3 /app/agent.py\"\npermanent: oui\n\nressources:\n  memoire: \"256m\"\n  cpu: \"1\"\n  processus: \"64\"\n  tmp: \"64m\"\n\nflux:\n  - nom: mistral\n    vers: https://api.mistral.ai\n    authentification: cle-api\n    variable: MISTRAL_API_KEY\n    actions:\n      - POST /v1/chat/completions    # générer une réponse (chat)\n  - nom: utilisateurs\n    entrant: 8080   # port d'écoute de l'agent, joint seulement par la porte d'entrée de SAGE\n    authentification: cle-api\n    actions:\n      - GET /api/sante    # vérifier que l'agent répond\n      - POST /api/message    # envoyer un message, recevoir la réponse de Mistral\n\ncomportements:   # déclarés par le fournisseur\n  shell: non\n  interface: oui\n  messagerie: non\n  navigateur: non\n  installe: non\n  maj: non\n  telemetrie: non\n  conteneurs: non\n  root: non\n"
 };
 const EXEMPLES = [
   { k: "vierge", libelle: "Fiche vierge" },
@@ -1320,131 +1219,11 @@ const EXEMPLES = [
   { k: "opencode", libelle: "Agent de code interrogé (opencode 2.0.11)" }
 ];
 
-// La fiche en cours → CSV au format du gabarit (pour l'envoyer pré-rempli au fournisseur).
-function champCSV(x) { x = String(x ?? ""); return /[;"\r\n]/.test(x) || /^\s|\s$/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
-function exporterCSV(etat) {
-  const a = etat.agent || {}, L = [], ligne = (...c) => L.push(c.map(champCSV).join(";"));
-  L.push("# Fiche d'agent — Secure Agent Guarded Environment (SAGE), exportée depuis la page. À compléter puis à renvoyer au SOC.");
-  ligne("partie", "question", "réponse (oui ou non)", "aide");
-  for (const c of COMPORTEMENTS) ligne("comportement", c.k, (etat.comportements || {})[c.k] || "", c.q);
-  ligne("partie", "question", "réponse, en clair", "question");
-  for (const x of QUESTIONS) ligne("question", x.k, (etat.reponses || {})[x.k] || "", x.q);
-  ligne("partie", "champ", "valeur", "aide");
-  for (const [k, champ] of [["agent", "nom"], ["version", "version"], ["image", "image"], ["livraison", "livraison"], ["fichier", "fichier"],
-    ["empreinte", "empreinte"], ["commande", "commande"], ["permanent", "permanent"], ["memoire", "memoire"], ["cpu", "cpu"], ["processus", "processus"], ["tmp", "tmp"], ["travail", "travail"]])
-    ligne("agent", champ, a[k] || "");
-  for (const x of etat.lecture || []) if (x.chemin) ligne("lecture", x.chemin);
-  for (const x of etat.variables || []) if (x.nom) ligne("variable", x.nom, x.valeur || "");
-  for (const x of etat.secrets || []) if (x.variable) ligne("secret", x.variable, x.origine || "generee", x.porte || "aucune", x.utilisateur || "");
-  for (const x of etat.fichiers || []) if (x.chemin) ligne("fichier", x.chemin, x.contenu || "");
-  ligne("partie", "type", "destination", "port", "authentification", "nom court", "variable de la clé");
-  for (const f of etat.flux || []) {
-    ligne("flux", f.type, f.destination || "", f.port || "", f.auth || "", f.nom || "", f.variable || "");
-  }
-  ligne("partie", "nom court du flux", "action en clair", "méthode", "chemin");
-  for (const x of etat.actions || []) {
-    const f = (etat.flux || []).find(y => String(y.id) === String(x.flux));
-    ligne("action", f ? f.nom : "", x.description || "", x.methode || "", x.chemin || "");
-  }
-  return L.join("\r\n") + "\r\n";
-}
-
-// Découpe un CSV (« ; », « , » ou tabulation ; guillemets comme Excel). Renvoie un tableau de lignes.
-function lireCSV(texte) {
-  texte = String(texte).replace(/^﻿/, "");
-  const premiere = texte.split(/\r?\n/).find(l => l.trim() && !l.trim().startsWith("#")) || "";
-  const sep = [";", "\t", ","].sort((x, y) => premiere.split(y).length - premiere.split(x).length)[0];
-  const lignes = []; let ligne = [], champ = "", guill = false;
-  for (let i = 0; i < texte.length; i++) {
-    const c = texte[i];
-    if (guill) {
-      if (c === '"' && texte[i + 1] === '"') { champ += '"'; i++; }
-      else if (c === '"') guill = false;
-      else champ += c;
-    } else if (c === '"') guill = true;
-    else if (c === sep) { ligne.push(champ); champ = ""; }
-    else if (c === "\n" || c === "\r") {
-      if (c === "\r" && texte[i + 1] === "\n") i++;
-      ligne.push(champ); lignes.push(ligne); ligne = []; champ = "";
-    } else champ += c;
-  }
-  if (champ || ligne.length) { ligne.push(champ); lignes.push(ligne); }
-  return lignes.map(l => l.map(x => x.trim()));
-}
-
-// CSV du fournisseur → état de la page { agent, flux, actions } + remarques sur les lignes non comprises.
-function importerCSV(texte) {
-  const agent = {}, flux = [], actions = [], lecture = [], remarques = [];
-  const variables = [], secrets = [], fichiers = [], comportements = {}, reponses = {};
-  let dockerRun = "";
-  const CHAMPS_AGENT = { nom: "agent", version: "version", image: "image", livraison: "livraison", fichier: "fichier",
-    empreinte: "empreinte", commande: "commande", permanent: "permanent", memoire: "memoire", "mémoire": "memoire",
-    cpu: "cpu", processus: "processus", tmp: "tmp", travail: "travail" };
-  let id = 0;
-  lireCSV(texte).forEach((l, n) => {
-    const partie = (l[0] || "").toLowerCase();
-    if (!partie || partie.startsWith("#") || partie === "partie") return;
-    if (partie === "agent" && (l[1] || "").toLowerCase() === "docker_run") {
-      dockerRun = l[2] || "";
-    } else if (partie === "question") {
-      const k = (l[1] || "").toLowerCase();
-      if (QUESTIONS.some(x => x.k === k)) { if ((l[2] || "").trim()) reponses[k] = l[2].trim(); }
-      else remarques.push(`ligne ${n + 1} : question inconnue « ${l[1]} »`);
-    } else if (partie === "agent") {
-      const k = CHAMPS_AGENT[(l[1] || "").toLowerCase()];
-      if (k) agent[k] = l[2] || ""; else remarques.push(`ligne ${n + 1} : champ inconnu « ${l[1]} »`);
-    } else if (partie === "lecture") {
-      if (l[1]) lecture.push({ id: ++id, chemin: l[1] }); else remarques.push(`ligne ${n + 1} : chemin de lecture vide`);
-    } else if (partie === "variable") {
-      if (l[1]) variables.push({ id: ++id, nom: l[1], valeur: l[2] || "" }); else remarques.push(`ligne ${n + 1} : variable sans nom`);
-    } else if (partie === "secret") {
-      if (l[1]) secrets.push({ id: ++id, variable: l[1], origine: (l[2] || "generee").toLowerCase().replace("générée", "generee"),
-                               porte: (l[3] || "aucune").toLowerCase(), utilisateur: l[4] || "" });
-      else remarques.push(`ligne ${n + 1} : secret sans nom`);
-    } else if (partie === "fichier") {
-      if (l[1]) fichiers.push({ id: ++id, chemin: l[1], contenu: l[2] || "" }); else remarques.push(`ligne ${n + 1} : fichier sans chemin`);
-    } else if (partie === "comportement") {
-      const k = (l[1] || "").toLowerCase(), rep = (l[2] || "").toLowerCase();
-      if (!COMPORTEMENTS.some(c => c.k === k)) remarques.push(`ligne ${n + 1} : comportement inconnu « ${l[1]} »`);
-      else if (rep && !["oui", "non"].includes(rep)) remarques.push(`ligne ${n + 1} : répondre oui ou non (« ${l[2]} »)`);
-      else if (rep) comportements[k] = rep;
-    } else if (partie === "flux" && (l[1] || "").toLowerCase() === "base") {
-      remarques.push(`ligne ${n + 1} : base de données « ${l[5] || "?"} » ignorée : ${REFUS_BASE}`);
-    } else if (["objet", "ecriture", "procedure", "espace"].includes(partie)) {
-      // détail d'une base de données (ancien gabarit) : ignoré avec elle
-    } else if (partie === "flux") {
-      flux.push({ id: ++id, type: l[1] || "api-cle", destination: l[2] || "", port: l[3] || "", auth: l[4] || "aucune", nom: l[5] || "", variable: l[6] || "" });
-    } else if (partie === "action") {
-      actions.push({ id: ++id, fluxNom: l[1] || "", description: l[2] || "", methode: (l[3] || "").toUpperCase(), chemin: l[4] || "" });
-    } else remarques.push(`ligne ${n + 1} : « ${l[0]} » n'est pas une partie connue (agent, lecture, variable, secret, fichier, comportement, question, flux, action)`);
-  });
-  // La commande docker run du fournisseur pré-remplit ce que le CSV ne donne pas (le CSV a le dernier mot)
-  if (dockerRun.trim()) {
-    const d = depuisDockerRun(dockerRun);
-    for (const [k, val] of Object.entries(d.agent)) if (!(k in agent) || agent[k] === "") agent[k] = val;
-    if (!flux.length) { for (const f of d.flux) flux.push(Object.assign({}, f, { id: ++id })); }
-    else if (!flux.some(f => f.type === "entrant")) { const e = d.flux.find(f => f.type === "entrant"); if (e) flux.push(Object.assign({}, e, { id: ++id })); }
-    if (!actions.length) for (const a of d.actions) { const f = d.flux.find(x => x.id === a.flux); actions.push({ id: ++id, fluxNom: f ? f.nom : "", description: a.description, methode: a.methode, chemin: a.chemin }); }
-    for (const x of d.variables) if (!variables.some(y => y.nom === x.nom)) variables.push(Object.assign({}, x, { id: ++id }));
-    for (const x of d.secrets) if (!secrets.some(y => y.variable === x.variable)) secrets.push(Object.assign({}, x, { id: ++id }));
-    for (const x of d.fichiers) if (!fichiers.some(y => y.chemin === x.chemin)) fichiers.push(Object.assign({}, x, { id: ++id }));
-    for (const [k, val] of Object.entries(d.comportements)) if (!(k in comportements)) comportements[k] = val;
-    for (const r of d.remarques) remarques.push("docker run : " + r);
-  }
-  for (const a of actions) {
-    const f = flux.find(x => x.nom === a.fluxNom) || (flux.length === 1 ? flux[0] : null);
-    a.flux = f ? f.id : "";
-    if (!f) remarques.push(`action « ${a.description || a.chemin} » : flux « ${a.fluxNom} » introuvable`);
-    delete a.fluxNom;
-  }
-  return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements, reponses, remarques };
-}
-
 // Fiche YAML produite par cette page (ou du même modèle) → état de la page. Lecteur volontairement limité
 // au format des fiches SAGE : clés simples, « ressources », une liste « flux » et ses « actions ».
 function ouvrirFiche(texte) {
   const agent = {}, flux = [], actions = [], lecture = [], remarques = [];
-  const variables = [], secrets = [], fichiers = [], comportements = {}, reponses = {};
+  const variables = [], secrets = [], fichiers = [], comportements = {};
   const valeur = (v) => { v = v.replace(/\s+#.*$/, "").trim(); return v.replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1"); };
   // Valeur entre guillemets : le # qu'elle contient n'est pas un commentaire
   const valeurQ = (v) => { const m = /^\s*"([^"]*)"/.exec(v) || /^\s*'([^']*)'/.exec(v); return m ? m[1] : valeur(v); };
@@ -1471,8 +1250,6 @@ function ouvrirFiche(texte) {
       if (fi) agent.fichier = fi[1]; if (em) agent.empreinte = em[1];
       continue;
     }
-    const rq = /^#\s*q\.([a-z]+):\s*(.*)$/.exec(brute.trim());
-    if (rq) { reponses[rq[1]] = rq[2]; continue; }
     if (!brute.trim() || brute.trim().startsWith("#")) continue;
     const ind = brute.length - brute.trimStart().length, l = brute.trim();
     let m;
@@ -1534,7 +1311,7 @@ function ouvrirFiche(texte) {
     flux.splice(flux.indexOf(x), 1);
   }
   if (!("livraison" in agent)) agent.livraison = "registre";
-  return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements, reponses, remarques };
+  return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements, remarques };
 }
 
 
@@ -1568,7 +1345,7 @@ function depuisDockerRun(texte) {
   const agent = {}, flux = [], actions = [], variables = [], secrets = [], fichiers = [], lecture = [], remarques = [], comportements = {};
   const mots = decouperCommande(texte);
   let i = mots.findIndex((x, k) => x === "run" && k > 0 && /(^|[\/\\])(docker|podman)(\.exe)?$|^container$/.test(mots[k - 1]));
-  if (i < 0) return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements, reponses: {},
+  if (i < 0) return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements,
                       remarques: ["commande « docker run … » attendue (copiée de la documentation de l'agent)"] };
   i++;
   let ep = null, image = null, detache = false, redemarre = null, rangerEtat = false, ports = [];
@@ -1646,7 +1423,7 @@ function depuisDockerRun(texte) {
     i++;
   }
   const args = mots.slice(i);
-  if (!image) return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements, reponses: {},
+  if (!image) return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements,
                        remarques: remarques.concat(["image introuvable après les options de docker run"]) };
   // Image, version, nom
   const avecTag = /^(.*?)(?::([^\/:@]+))?(@sha256:[0-9a-f]{64})?$/.exec(image);
@@ -1699,33 +1476,10 @@ function depuisDockerRun(texte) {
       if (!variables.some(x => x.nom === n)) variables.push({ id: 0, nom: n, valeur: val });
     remarques.push("état rangé dans /app/data : HOME et XDG_* ajoutés");
   }
-  remarques.push("à faire ensuite : le questionnaire (destinations, modèle par défaut, routes, coupures) puis un essai en test : « sudo sage journaux » dira ce que le bac à sable a refusé");
-  return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements, reponses: {}, remarques };
+  remarques.push("à faire ensuite : vérifier dans sa documentation les adresses qu'il appelle, son modèle par défaut et ce qu'il faut couper, puis un essai en test : « sudo sage journaux » dira ce que le bac à sable a refusé");
+  return { agent, flux, actions, lecture, variables, secrets, fichiers, comportements, remarques };
 }
 
-// ======================================================================= QUESTIONS AU FOURNISSEUR, EN CLAIR
-// Ce qu'il a fallu chercher dans la documentation d'opencode : à demander au fournisseur, en clair.
-// Les réponses ne règlent rien : elles servent au SOC pour compléter la fiche et la relire.
-const QUESTIONS = [
-  { k: "destinations", q: "Quelles adresses Internet votre agent appelle-t-il ?",
-    aide: "Le LLM, mais aussi : catalogue de modèles, mises à jour, télémétrie, extensions. Tout ce qui n'est pas déclaré sera refusé." },
-  { k: "modele", q: "Si aucun modèle n'est configuré, lequel utilise-t-il ?",
-    aide: "Ex. opencode prend le modèle hébergé par son éditeur : il faut fixer dans sa configuration le modèle du service déclaré dans la fiche." },
-  { k: "llm", q: "Comment lui donner l'adresse et la clé d'un LLM compatible OpenAI ?",
-    aide: "Variable ou fichier de configuration. SAGE lui donne <NOM>_BASE_URL (relais de nono) et un jeton de remplacement." },
-  { k: "ecoute", q: "Sur quelle adresse et quel port écoute-t-il ? Comment les fixer ?",
-    aide: "Il doit écouter sur 0.0.0.0 et un port fixe (pas un port tiré au hasard)." },
-  { k: "routes", q: "Quelles routes de son API un client appelle-t-il ?",
-    aide: "Méthode + chemin, ex. POST /api/session/{id}/prompt : les seules qui passeront la porte d'entrée." },
-  { k: "motdepasse", q: "Son interface exige-t-elle un mot de passe ou un jeton ? Par quelle variable ?",
-    aide: "La valeur est créée sur la VM ; la porte d'entrée peut l'ajouter elle-même à chaque requête." },
-  { k: "etat", q: "Où écrit-il ses fichiers (réglages, cache, base, journaux) ?",
-    aide: "Dans le bac à sable, seul /app/data est inscriptible : variables HOME, XDG_* ou option de l'agent." },
-  { k: "coupures", q: "Comment couper ses mises à jour, sa télémétrie et ses téléchargements ?",
-    aide: "Variables ou réglages à mettre dans la fiche : tout doit déjà être dans l'image." },
-  { k: "bases", q: "A-t-il besoin des données d'une base ? Par quelle API (service web) ?",
-    aide: "SAGE ne se connecte jamais directement à une base : l'agent passe par l'API de l'application qui détient les données (adresse HTTPS, clé, appels permis), déclarée comme un flux sortant."}
-];
 
 
 // ======================================================================= ÉQUIVALENT TECHNIQUE
@@ -1807,7 +1561,7 @@ function equivalentTechnique(etat) {
   return L.join("\n") + "\n";
 }
 
-if (typeof module !== "undefined") module.exports = { EXEMPLES, depuisDockerRun, decouperCommande, QUESTIONS, equivalentTechnique, PROFILS, exporterCSV, verifierCommande, verifierVariable, verifierSecret, verifierFichier, verifierComportement, capaciteVM, COMPORTEMENTS, KIT_LIT, connusVersCSV, csvVersConnus, entreeConnue, libelleConnu, verifierEntrant, verifierLecture, GABARIT_CSV, lireCSV, importerCSV, ouvrirFiche, commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V, hoteDe, REFUS_BASE };
+if (typeof module !== "undefined") module.exports = { EXEMPLES, depuisDockerRun, decouperCommande, equivalentTechnique, PROFILS, verifierCommande, verifierVariable, verifierSecret, verifierFichier, verifierComportement, capaciteVM, COMPORTEMENTS, KIT_LIT,  entreeConnue, libelleConnu, verifierEntrant, verifierLecture,  ouvrirFiche, commandesDeploiement, evaluer, verifierAgent, verifierFlux, verifierAction, construireYAML, V, hoteDe, REFUS_BASE };
 
 // ======================================================================= INTERFACE
 if (typeof document !== "undefined") (function () {
@@ -1815,7 +1569,7 @@ if (typeof document !== "undefined") (function () {
   const CHAMPS = ["agent", "version", "image", "livraison", "fichier", "empreinte", "commande", "travail", "permanent", "memoire", "cpu", "processus", "tmp"];
   const DEFAUTS = { memoire: "2g", cpu: "2", processus: "256", tmp: "256m", permanent: "non", livraison: "fichier" };
   let compteur = 0;
-  const etat = { agent: {}, vm: {}, flux: [], actions: [], lecture: [], variables: [], secrets: [], fichiers: [], comportements: {}, reponses: {} };
+  const etat = { agent: {}, vm: {}, flux: [], actions: [], lecture: [], variables: [], secrets: [], fichiers: [], comportements: {} };
   const touches = new Set();   // un champ vide n'est signalé qu'après y être passé
   let dernier = null;          // dernier résultat de evaluer()
 
@@ -1953,21 +1707,8 @@ if (typeof document !== "undefined") (function () {
     etat.actions.push(a); if (!sansDessin) dessinerFlux(); return a;
   }
 
-  // ---------------------------------------------------------------- Questionnaire fournisseur
+  // ---------------------------------------------------------------- Ce que fait l'agent
   function dessinerQuestions() {
-    const ouv = $("questions");
-    ouv.innerHTML = "";
-    for (const x of QUESTIONS) {
-      const d = document.createElement("div");
-      d.className = "ouverte";
-      d.innerHTML = `<label for="q-${x.k}">${echap(x.q)}<small>${echap(x.aide)}</small></label><textarea id="q-${x.k}" spellcheck="true"></textarea>`;
-      const ta = d.querySelector("textarea");
-      ta.value = etat.reponses[x.k] || "";
-      const ajuster = () => { ta.rows = Math.max(2, Math.min(8, Math.ceil(ta.value.length / 50) + (ta.value.match(/\n/g) || []).length)); };
-      ajuster();
-      ta.addEventListener("input", () => { ajuster(); if (ta.value.trim()) etat.reponses[x.k] = ta.value; else delete etat.reponses[x.k]; rafraichir(); });
-      ouv.appendChild(d);
-    }
     const boite = $("comportements");
     boite.innerHTML = "";
     for (const c of COMPORTEMENTS) {
@@ -2074,20 +1815,8 @@ if (typeof document !== "undefined") (function () {
     $("etiq-avance").textContent = nAvance ? `${nAvance} réglage${nAvance > 1 ? "s" : ""}` : "aucune";
     const cap = capaciteVM(etat.vm);
     $("vm-dispo").textContent = cap ? `${cap.dispo} Mo pour les agents (réserve système ${cap.reserve} Mo)` : "à renseigner";
-    const nRep = COMPORTEMENTS.filter(x => etat.comportements[x.k]).length + QUESTIONS.filter(x => String(etat.reponses[x.k] || "").trim()).length;
-    $("etiq-questions").textContent = `${nRep} / ${COMPORTEMENTS.length + QUESTIONS.length} réponses`;
-    // Étape 1 : seulement ce que le fournisseur a répondu, à lire avant de remplir (le questionnaire complet est à l'étape 3)
-    const dites = QUESTIONS.filter(x => String(etat.reponses[x.k] || "").trim());
-    const oui = COMPORTEMENTS.filter(x => etat.comportements[x.k] === "oui");
-    $("resume-reponses").classList.toggle("cache", !dites.length && !oui.length);
-    $("resume-reponses").innerHTML = (dites.length || oui.length) ? `<b>Ce que le fournisseur a répondu</b> <span class="note">(à lire avant de remplir ; tout le questionnaire est à l'étape 3)</span><dl>`
-      + dites.map(x => `<dt>${echap(x.q)}</dt><dd>${echap(etat.reponses[x.k])}</dd>`).join("")
-      + (oui.length ? `<dt>Ce qu'il fait</dt><dd>${oui.map(x => echap(x.q.replace(/\s*\(.*$/, ""))).join(" ; ")}</dd>` : "") + "</dl>" : "";
-    // Étape 2 : les réponses qui servent à déclarer les flux (adresses, LLM, routes)
-    const pourFlux = dites.filter(x => ["destinations", "llm", "routes", "bases"].includes(x.k));
-    $("resume-reponses-2").classList.toggle("cache", !pourFlux.length);
-    $("resume-reponses-2").innerHTML = pourFlux.length ? `<b>Ce que le fournisseur a répondu</b> <span class="note">(pour déclarer les flux)</span><dl>`
-      + pourFlux.map(x => `<dt>${echap(x.q)}</dt><dd>${echap(etat.reponses[x.k])}</dd>`).join("") + "</dl>" : "";
+    const nRep = COMPORTEMENTS.filter(x => etat.comportements[x.k]).length;
+    $("etiq-questions").textContent = `${nRep} / ${COMPORTEMENTS.length} réponses`;
   }
 
   // ---------------------------------------------------------------- Flux connus (gardés dans ce navigateur)
@@ -2126,10 +1855,10 @@ if (typeof document !== "undefined") (function () {
     dessinerFlux();
   }
 
-  // ---------------------------------------------------------------- Chargement d'une fiche, d'un CSV ou d'un profil
+  // ---------------------------------------------------------------- Chargement d'une fiche ou d'un profil
   function vider() {
     touches.clear();
-    Object.assign(etat, { flux: [], actions: [], lecture: [], variables: [], secrets: [], fichiers: [], comportements: {}, reponses: {} });
+    Object.assign(etat, { flux: [], actions: [], lecture: [], variables: [], secrets: [], fichiers: [], comportements: {} });
     for (const c of CHAMPS) $(c).value = DEFAUTS[c] || "";
   }
   function toutDessiner() { for (const n of Object.keys(LISTES)) dessinerListe(n); dessinerFlux(); dessinerQuestions(); }
@@ -2140,7 +1869,6 @@ if (typeof document !== "undefined") (function () {
     for (const a of res.actions) ajouterAction(a, true);
     for (const n of Object.keys(LISTES)) for (const x of res[n] || []) ajouterA(n, x, true);
     etat.comportements = Object.assign({}, res.comportements || {});
-    etat.reponses = Object.assign({}, res.reponses || {});
     toutDessiner();
     if (etat.lecture.length) $("d-lecture").open = true;
     rafraichir();
@@ -2152,7 +1880,7 @@ if (typeof document !== "undefined") (function () {
     else dire(`${origine} : ${morceaux.join(", ")}.` + (res.remarques.length ? " À vérifier : " + res.remarques.join(" ; ") : ""), res.remarques.length > 0);
   }
   function telechargerTexte(nom, texte, type) {
-    const url = URL.createObjectURL(new Blob([(type.startsWith("text/csv") ? "﻿" : "") + texte], { type }));
+    const url = URL.createObjectURL(new Blob([texte], { type }));
     const lien = Object.assign(document.createElement("a"), { href: url, download: nom });
     document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -2192,22 +1920,6 @@ if (typeof document !== "undefined") (function () {
   $("ajout-flux").addEventListener("click", () => { ajouterFlux(); rafraichir(); });
   $("flux-connu").addEventListener("change", (e) => { ajouterConnu(e.target.value); e.target.value = ""; rafraichir(); });
   $("gerer-connus").addEventListener("click", () => { const ouvert = $("panneau-connus").classList.toggle("cache") === false; $("gerer-connus").setAttribute("aria-expanded", String(ouvert)); });
-  $("exporter-connus").addEventListener("click", () => { const l = lireConnus(); if (!l.length) { direConnus("La liste est vide.", true); return; } telechargerTexte("flux-connus-SAGE.csv", connusVersCSV(l), "text/csv;charset=utf-8"); });
-  $("importer-connus").addEventListener("click", () => $("f-connus").click());
-  $("f-connus").addEventListener("change", () => {
-    const fi = $("f-connus").files[0]; if (!fi) return;
-    const rd = new FileReader();
-    rd.onload = () => {
-      try {
-        const res = csvVersConnus(rd.result), l = lireConnus();
-        for (const e of res.liste) { const i = l.findIndex(x => x.flux.nom === e.flux.nom); if (i >= 0) l[i] = e; else l.push(e); }
-        if (!ecrireConnus(l)) throw new Error("stockage désactivé dans ce navigateur");
-        majConnus(); direConnus(`${res.liste.length} flux ajouté(s) ou mis à jour.` + (res.remarques.length ? " À vérifier : " + res.remarques.join(" ; ") : ""), res.remarques.length > 0);
-      } catch (e) { direConnus(`Impossible de lire « ${fi.name} » : ${e.message}`, true); }
-      $("f-connus").value = "";
-    };
-    rd.readAsText(fi, "utf-8");
-  });
   for (const [o, p] of [["o-cmd", "p-cmd"], ["o-tech", "p-tech"], ["o-yaml", "p-yaml"]])
     $(o).addEventListener("click", () => { for (const [o2, p2] of [["o-cmd", "p-cmd"], ["o-tech", "p-tech"], ["o-yaml", "p-yaml"]]) { $(o2).setAttribute("aria-selected", String(o2 === o)); $(p2).classList.toggle("cache", p2 !== p); } });
   $("copier").addEventListener("click", () => {
@@ -2220,20 +1932,13 @@ if (typeof document !== "undefined") (function () {
   $("vider").addEventListener("click", () => { vider(); toutDessiner(); rafraichir(); dire("Fiche vierge."); aller(1); });
   $("f-import").addEventListener("change", () => {
     const f = $("f-import").files[0]; if (!f) return;
-    if (/\.ya?ml$/i.test(f.name)) lireFichier($("f-import"), ouvrirFiche, "Fiche");
-    else lireFichier($("f-import"), importerCSV, "CSV");
+    lireFichier($("f-import"), ouvrirFiche, "Fiche");
   });
   $("b-importer").addEventListener("click", () => $("f-import").click());
   $("b-exp-yaml").addEventListener("click", () => {
     if ($("telecharger").disabled) dire("Réglez d'abord les points « À régler avant de déployer » (bilan à droite).", true);
     else $("telecharger").click();
   });
-  $("b-exp-csv").addEventListener("click", () => {
-    lireAgent();
-    telechargerTexte(`${etat.agent.agent || "agent"}-SAGE.csv`, exporterCSV(etat), "text/csv;charset=utf-8");
-    dire("Fiche exportée en CSV : le fournisseur la complète dans Excel, puis « Importer (.yaml ou .csv) ».");
-  });
-  for (const b of ["b-gabarit", "b-gabarit-accueil"]) $(b).addEventListener("click", () => telechargerTexte("gabarit-agent-SAGE.csv", GABARIT_CSV, "text/csv;charset=utf-8"));
   $("b-docker").addEventListener("click", () => { $("d-docker").open = true; $("d-docker").scrollIntoView({ block: "start", behavior: "smooth" }); $("docker-run").focus({ preventScroll: true }); });
   $("traduire-docker").addEventListener("click", () => {
     const res = depuisDockerRun($("docker-run").value);
